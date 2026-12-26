@@ -20,7 +20,7 @@
 <div id="msg"></div>
 <nav>
   <button class="on" data-tab="tabWatch">追蹤清單</button>
-  <button data-tab="tabRange">指數區間</button>
+  <button data-tab="tabRange">指數追蹤</button>
   <button data-tab="tabHold">持股與損益</button>
   <button data-tab="tabTx">交易紀錄</button>
   <button data-tab="tabCfg">設定</button>
@@ -46,13 +46,20 @@
 </section>
 
 <section id="tabRange" hidden>
-  <form id="rangeForm" class="form">
-    <label>起始日<input type="date" name="start" required></label>
-    <label>結束日（空白＝目前）<input type="date" name="end"></label>
-    <button type="submit" class="primary">查詢</button>
+  <form id="idxForm" class="form">
+    <input type="hidden" name="id">
+    <input type="hidden" name="market" value="IDX">
+    <label>指數<select name="symbol"><option value="TAIEX">加權指數</option><option value="TXF">台指期近月</option><option value="DJI">道瓊工業</option><option value="SPX">S&amp;P 500</option><option value="IXIC">那斯達克</option><option value="SOX">費城半導體</option></select></label>
+    <label>開始追蹤日<input type="date" name="startDate" required></label>
+    <label>起始值方式<select name="startMode"><option value="manual">手動輸入</option><option value="close">開始日收盤價</option></select></label>
+    <label>起始值<input type="number" name="startPrice" step="any" min="0"></label>
+    <label class="wide">備註<input name="note"></label>
+    <button type="submit" class="primary">儲存</button>
+    <button type="button" data-reset>清除</button>
   </form>
-  <div class="scroll"><table id="range"><thead><tr><th>指數</th><th>起始日</th><th class="r">起始值</th><th>結束日</th><th class="r">結束值</th><th class="r">漲跌</th><th class="r">漲跌幅</th></tr></thead><tbody></tbody></table></div>
-  <p class="hint">以收盤價比較；休市日取前一個交易日，表中顯示實際日期。台指期取各日期當時的近月合約（括號內為月份），跨月比較包含換月價差。</p>
+  <div class="tools" style="justify-content:flex-start"><label>排序方式 <select id="idxSort"><option value="date">追蹤日期</option><option value="symbol">代號</option></select></label></div>
+  <div class="scroll"><table id="idx"><thead><tr><th>代號</th><th>指數</th><th>開始日</th><th class="r">起始值</th><th class="r">目前值</th><th class="r">漲跌</th><th class="r">漲跌幅</th><th>備註</th><th></th></tr></thead><tbody></tbody></table></div>
+  <p class="hint">台指期的起始值與目前值取各自當時的近月合約，跨月比較包含換月價差。</p>
 </section>
 
 <section id="tabHold" hidden>
@@ -96,6 +103,6 @@
 </section>
 
 <script src="calc.js?v=2"></script>
-<script src="app.js?v=5"></script>
+<script src="app.js?v=6"></script>
 </body>
 </html>
