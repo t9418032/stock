@@ -145,9 +145,14 @@ function twQuotes(symbols) {
       symbols.slice(i, i + 20).forEach(s => ch.push('tse_' + s + '.tw', 'otc_' + s + '.tw'));
       try {
         misFetch(ch).forEach(m => { if (m.c) result['TW:' + m.c] = misQuote(m); });
-      } catch (e) { console.warn(e); return null; }
+      } catch (e) { console.warn('證交所報價失敗：' + e); }
     }
-    return result;
+    // 證交所抓不到的，改用 Yahoo Finance（上市 .TW、上櫃 .TWO）
+    symbols.filter(s => !result['TW:' + s]).forEach(s => {
+      const q = yahooQuote(s + '.TW') || yahooQuote(s + '.TWO');
+      if (q) result['TW:' + s] = q;
+    });
+    return Object.keys(result).length ? result : null;
   }) || {};
 }
 

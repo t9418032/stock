@@ -69,6 +69,8 @@ async function refresh() {
     want.size ? api({ action: 'quotes', list: [...want.values()] }).then(r => quotes = r.quotes).catch(e => errors.push('個股：' + e.message)) : null
   ]);
   $('#updated').textContent = '更新於 ' + new Date().toLocaleTimeString('zh-TW', { hour12: false });
+  const missing = [...want.keys()].filter(k => !quotes[k]).map(k => k.split(':')[1]);
+  if (missing.length && !errors.length) errors.push('抓不到報價：' + missing.join('、'));
   msg(errors.join('；'), errors.length > 0);
   render();
 }
