@@ -1,0 +1,335 @@
+const $ = s => document.querySelector(s);
+const LS = {
+  get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } }
+};
+let cfg = LS.get('stk.cfg', { url: '', token: '' });
+let data = { transactions: [], watchlist: [] };
+let quotes = {}, market = [];
+const TYPE = { buy: '買進', sell: '賣出', cashdiv: '現金股利', stockdiv: '股票股利' };
+const MKT = { TW: '台股', US: '美股' };
+const online = () => !!(cfg.url && cfg.token);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const fmt = (v, d = 2) => v === null || v === undefined || !isFinite(v) ? '—' : v.toLocaleString('zh-TW', { minimumFractionDigits: 0, maximumFractionDigits: d });
+const cls = v => v > 1e-9 ? 'up' : v < -1e-9 ? 'down' : 'flat';
+const signed = (v, d = 2) => v === null || !isFinite(v) ? '—' : (v > 1e-9 ? '▲ +' : v < -1e-9 ? '▼ ' : '') + fmt(v, d);
+const pct = v => v === null || !isFinite(v) ? '—' : (v > 0 ? '+' : '') + v.toFixed(2) + '%';
+const today = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+const normSymbol = s => String(s || '').trim().toUpperCase();
+
+function msg(text, bad) { const m = $('#msg'); m.textContent = text || ''; m.className = bad ? 'bad' : ''; }
+
+/* ---------- 儲存 ---------- */
+async function api(body) {
+  // text/plain 可避免瀏覽器的 CORS 預檢，Apps Script 不支援預檢
+  const res = await fetch(cfg.url, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ token: cfg.token, ...body }) });
+  const j = await res.json();
+  if (!j.ok) throw new Error(j.error);
+  return j;
+}
+async function load() {
+  if (!online()) { data = LS.get('stk.data', { transactions: [], watchlist: [] }); msg('本機模式：資料只存在這個瀏覽器，沒有即時報價。到「設定」連接 Google 試算表。'); return; }
+  msg('讀取中…');
+  try { data = (await api({ action: 'load' })).data; msg(''); }
+  catch (e) { msg('讀取失敗：' + e.message, true); }
+}
+async function upsert(table, items) {
+  if (online()) data = (await api({ action: 'upsert', table, items })).data;
+  else {
+    const map = new Map(data[table].map(x => [x.id, x]));
+    items.forEach(x => map.set(x.id, x));
+    data[table] = [...map.values()];
+    if (!LS.set('stk.data', data)) throw new Error('瀏覽器無法儲存資料');
+  }
+}
+async function remove(table, id) {
+  if (online()) data = (await api({ action: 'remove', table, id })).data;
+  else { data[table] = data[table].filter(x => x.id !== id); LS.set('stk.data', data); }
+}
+async function guard(btn, fn) {
+  if (btn) btn.disabled = true;
+  try { await fn(); } catch (e) { msg('失敗：' + e.message, true); }
+  finally { if (btn) btn.disabled = false; }
+}
+
+/* ---------- 報價 ---------- */
+async function refresh() {
+  if (!online()) { render(); return; }
+  const want = new Map();
+  data.watchlist.forEach(w => want.set(w.market + ':' + w.symbol, { market: w.market, symbol: w.symbol }));
+  Calc.positions(data.transactions).list.filter(p => p.shares > 0)
+    .forEach(p => want.set(p.key, { market: p.market, symbol: p.symbol }));
+  const errors = [];
+  await Promise.all([
+    api({ action: 'market' }).then(r => market = r.market).catch(e => errors.push('大盤：' + e.message)),
+    want.size ? api({ action: 'quotes', list: [...want.values()] }).then(r => quotes = r.quotes).catch(e => errors.push('個股：' + e.message)) : null
+  ]);
+  $('#updated').textContent = '更新於 ' + new Date().toLocaleTimeString('zh-TW', { hour12: false });
+  msg(errors.join('；'), errors.length > 0);
+  render();
+}
+
+/* ---------- 畫面 ---------- */
+function render() { renderMarket(); renderWatch(); renderHoldings(); renderTx(); }
+
+function renderMarket() {
+  const names = ['加權指數', '台指期近月', '道瓊工業', 'S&P 500', '那斯達克', '費城半導體'];
+  $('#market').innerHTML = names.map(label => {
+    const m = market.find(x => x.label === label) || {};
+    const has = m.price !== null && m.price !== undefined;
+    const d = has && m.prevClose ? m.price - m.prevClose : null;
+    return `<div class="card"><div class="label">${esc(label)}</div>
+      <div class="big ${d === null ? '' : cls(d)}">${has ? fmt(m.price) : '—'}</div>
+      <div class="${d === null ? 'flat' : cls(d)}">${d === null ? '—' : signed(d) + '（' + pct(d / m.prevClose * 100) + '）'}</div>
+      <div class="hint">${esc(has ? [m.kind, m.time].filter(Boolean).join(' ') : online() ? '無資料' : '未連線')}</div></div>`;
+  }).join('');
+}
+
+function renderWatch() {
+  $('#watch tbody').innerHTML = data.watchlist.map(w => {
+    const q = quotes[w.market + ':' + w.symbol], price = q ? q.price : null, start = Calc.n(w.startPrice);
+    const d = price !== null && start ? price - start : null;
+    const c = d === null ? '' : cls(d);
+    return `<tr><td>${esc(w.symbol)}</td><td>${esc(w.name || q?.name)}</td><td>${MKT[w.market] || ''}</td>
+      <td>${esc(w.startDate)}</td><td class="r">${fmt(start, 4)}</td>
+      <td class="r ${c}" title="${esc(q ? q.kind + ' ' + q.time : '')}">${fmt(price, 4)}${q && q.kind !== '成交' ? `<small> ${esc(q.kind)}</small>` : ''}</td>
+      <td class="r ${c}">${signed(d)}</td><td class="r ${c}">${d === null ? '—' : pct(d / start * 100)}</td>
+      <td>${esc(w.note)}</td>
+      <td><button data-edit="watchlist" data-id="${esc(w.id)}">改</button> <button data-del="watchlist" data-id="${esc(w.id)}">刪</button></td></tr>`;
+  }).join('') || '<tr><td colspan="10" class="hint">尚未加入追蹤股票</td></tr>';
+}
+
+function renderHoldings() {
+  const { list, realized, warnings } = Calc.positions(data.transactions);
+  $('#warnings').innerHTML = warnings.map(w => `<div>${esc(w)}</div>`).join('');
+  const held = list.filter(p => p.shares > 0).sort((a, b) => a.key.localeCompare(b.key));
+  const sum = {};
+  $('#holdings tbody').innerHTML = held.map(p => {
+    const q = quotes[p.key], price = q ? q.price : null;
+    const value = price === null ? null : price * p.shares, d = value === null ? null : value - p.cost;
+    const s = sum[p.market] || (sum[p.market] = { cost: 0, value: 0, missing: 0 });
+    s.cost += p.cost; if (value === null) s.missing++; else s.value += value;
+    const c = d === null ? '' : cls(d);
+    return `<tr><td>${esc(p.symbol)}</td><td>${esc(p.name || q?.name)}</td><td>${MKT[p.market]}</td>
+      <td class="r">${fmt(p.shares, 4)}</td><td class="r">${fmt(p.cost / p.shares)}</td><td class="r">${fmt(p.cost)}</td>
+      <td class="r">${fmt(price, 4)}</td><td class="r">${fmt(value)}</td>
+      <td class="r ${c}">${signed(d)}</td><td class="r ${c}">${d === null || !p.cost ? '—' : pct(d / p.cost * 100)}</td></tr>`;
+  }).join('') || '<tr><td colspan="10" class="hint">目前沒有持股</td></tr>';
+  $('#totals').innerHTML = Object.entries(sum).map(([m, s]) => {
+    const d = s.missing ? null : s.value - s.cost;
+    return `<div class="card"><div class="label">${MKT[m]}（${m === 'TW' ? 'TWD' : 'USD'}）</div>
+      <div>投入成本 ${fmt(s.cost)}</div><div>市值 ${s.missing ? '—（有股票缺報價）' : fmt(s.value)}</div>
+      <div class="${d === null ? '' : cls(d)}">未實現 ${d === null ? '—' : signed(d) + '（' + pct(s.cost ? d / s.cost * 100 : 0) + '）'}</div></div>`;
+  }).join('');
+  $('#years tbody').innerHTML = Calc.byYear(realized).map(y => `<tr><td>${esc(y.year)}</td><td>${MKT[y.market]}</td>
+    <td class="r ${cls(y.pnl)}">${signed(y.pnl)}</td><td class="r">${fmt(y.dividend)}</td>
+    <td class="r ${cls(y.pnl + y.dividend)}">${signed(y.pnl + y.dividend)}</td></tr>`).join('')
+    || '<tr><td colspan="5" class="hint">尚無已實現損益或股利</td></tr>';
+}
+
+function renderTx() {
+  const rows = [...data.transactions].sort((a, b) => b.date.localeCompare(a.date));
+  $('#txs tbody').innerHTML = rows.map(t => `<tr><td>${esc(t.date)}</td><td>${MKT[t.market]}</td><td>${esc(t.symbol)}</td><td>${esc(t.name)}</td>
+    <td class="${t.type === 'buy' ? 'up' : t.type === 'sell' ? 'down' : ''}">${TYPE[t.type] || ''}</td>
+    <td class="r">${esc(t.shares)}</td><td class="r">${esc(t.price)}</td><td class="r">${esc(t.fee)}</td><td class="r">${esc(t.tax)}</td><td class="r">${esc(t.amount)}</td><td>${esc(t.note)}</td>
+    <td><button data-edit="transactions" data-id="${esc(t.id)}">改</button> <button data-del="transactions" data-id="${esc(t.id)}">刪</button></td></tr>`).join('')
+    || '<tr><td colspan="12" class="hint">尚無交易紀錄</td></tr>';
+}
+
+/* ---------- 表單 ---------- */
+const formData = f => Object.fromEntries(new FormData(f).entries());
+function fillForm(f, o) { for (const el of f.elements) if (el.name) el.value = o[el.name] ?? ''; }
+function resetForm(f) {
+  f.reset(); f.elements.id.value = '';
+  const d = f.elements.date || f.elements.startDate; d.value = today();
+  if (f.getAttribute('id') === 'txForm') syncType();
+}
+function syncType() {
+  const t = $('#txForm').elements.type.value;
+  document.querySelectorAll('#txForm [data-for]').forEach(el => el.hidden = !el.dataset.for.split(' ').includes(t));
+}
+
+function validateTx(t) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(t.date)) return '日期格式需為 YYYY-MM-DD';
+  if (!MKT[t.market]) return '市場需為台股或美股';
+  if (!/^[A-Z0-9.\-]{1,12}$/.test(t.symbol)) return '代號格式錯誤';
+  if (t.market === 'TW' && t.symbol.length < 4) return `台股代號 ${t.symbol} 少於 4 碼，開頭的 0 可能被 Excel 去掉`;
+  if (!TYPE[t.type]) return '類型需為買進、賣出、現金股利或股票股利';
+  for (const k of ['shares', 'price', 'fee', 'tax', 'amount'])
+    if (t[k] !== '' && !(Number(t[k]) >= 0)) return '數字欄位需為 0 以上的數值';
+  if ((t.type === 'buy' || t.type === 'sell') && !(Number(t.shares) > 0 && Number(t.price) > 0)) return '買賣需填股數與價格';
+  if (t.type === 'stockdiv' && !(Number(t.shares) > 0)) return '股票股利需填配到的股數';
+  if (t.type === 'cashdiv' && !(Number(t.amount) > 0)) return '現金股利需填股利金額';
+  return '';
+}
+
+/* ---------- CSV ---------- */
+const HEAD = ['日期', '市場', '代號', '名稱', '類型', '股數', '價格', '手續費', '交易稅', '股利金額', '備註'];
+const KEYS = ['date', 'market', 'symbol', 'name', 'type', 'shares', 'price', 'fee', 'tax', 'amount', 'note'];
+function parseCSV(text) {
+  const rows = []; let row = [], cell = '', q = false;
+  text = text.replace(/^\ufeff/, '');
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) { if (c === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else q = false; } else cell += c; }
+    else if (c === '"') q = true;
+    else if (c === ',') { row.push(cell); cell = ''; }
+    else if (c === '\n' || c === '\r') { if (c === '\r' && text[i + 1] === '\n') i++; row.push(cell); rows.push(row); row = []; cell = ''; }
+    else cell += c;
+  }
+  if (cell !== '' || row.length) { row.push(cell); rows.push(row); }
+  return rows.filter(r => r.some(x => x.trim() !== ''));
+}
+const signature = t => KEYS.filter(k => k !== 'name' && k !== 'note').map(k => {
+  const v = t[k] ?? '';
+  return ['shares', 'price', 'fee', 'tax', 'amount'].includes(k) ? Calc.n(v) : v;
+}).join('|');
+function csvToTx(text) {
+  const rows = parseCSV(text), head = (rows.shift() || []).map(s => s.trim());
+  const idx = HEAD.map(h => head.indexOf(h));
+  if ([0, 1, 2, 4].some(i => idx[i] < 0)) throw new Error('CSV 缺少必要欄位：日期、市場、代號、類型');
+  const items = [], errors = [];
+  rows.forEach((r, n) => {
+    const t = {};
+    KEYS.forEach((k, i) => t[k] = idx[i] < 0 ? '' : (r[idx[i]] || '').trim());
+    t.date = t.date.replace(/^(\d{4})[\/.](\d{1,2})[\/.](\d{1,2})$/, (_, y, m, d) => `${y}-${m.padStart(2, '0')}-${d.padStart(2, '0')}`);
+    t.market = { '台股': 'TW', '美股': 'US', TW: 'TW', US: 'US' }[t.market.toUpperCase()] || t.market;
+    t.type = Object.keys(TYPE).find(k => TYPE[k] === t.type) || t.type;
+    t.symbol = normSymbol(t.symbol);
+    ['shares', 'price', 'fee', 'tax', 'amount'].forEach(k => t[k] = t[k].replace(/,/g, ''));
+    const err = validateTx(t);
+    if (err) errors.push(`第 ${n + 2} 列：${err}`); else items.push({ id: uid() + n, ...t });
+  });
+  // 已存在的相同紀錄不重複匯入
+  const have = {};
+  data.transactions.forEach(t => have[signature(t)] = (have[signature(t)] || 0) + 1);
+  const fresh = items.filter(t => { const s = signature(t); if (have[s] > 0) { have[s]--; return false; } return true; });
+  return { fresh, skipped: items.length - fresh.length, errors };
+}
+function download(name, text) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob(['\ufeff' + text], { type: 'text/csv;charset=utf-8' }));
+  a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+const csvCell = v => {
+  let s = String(v ?? '');
+  if (/^[=+\-@]/.test(s)) s = "'" + s;
+  return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+};
+
+/* ---------- 事件 ---------- */
+function init() {
+  document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
+    document.querySelectorAll('nav button').forEach(x => x.classList.toggle('on', x === b));
+    document.querySelectorAll('section').forEach(s => s.hidden = s.id !== b.dataset.tab);
+  });
+  const wf = $('#watchForm'), tf = $('#txForm');
+  resetForm(wf); resetForm(tf);
+  tf.elements.type.onchange = syncType;
+
+  $('#lookup').onclick = e => guard(e.target, async () => {
+    if (!online()) return msg('本機模式沒有即時報價，請手動輸入。', true);
+    const m = wf.elements.market.value, s = normSymbol(wf.elements.symbol.value);
+    if (!s) return msg('請先輸入代號', true);
+    msg('查價中…');
+    const q = (await api({ action: 'quotes', list: [{ market: m, symbol: s }] })).quotes[m + ':' + s];
+    if (!q) return msg('查不到 ' + s + '，請確認代號與市場。', true);
+    wf.elements.name.value = q.name;
+    wf.elements.current.value = q.price;
+    if (wf.elements.startDate.value === today() && !wf.elements.startPrice.value) wf.elements.startPrice.value = q.price;
+    msg(`${s} ${q.name}：${q.price}（${q.kind} ${q.time}）`);
+  });
+
+  wf.onsubmit = e => { e.preventDefault(); guard(e.submitter, async () => {
+    const o = formData(wf); delete o.current;
+    o.symbol = normSymbol(o.symbol); o.id = o.id || uid();
+    if (!/^[A-Z0-9.\-]{1,12}$/.test(o.symbol)) return msg('代號格式錯誤', true);
+    if (!(Number(o.startPrice) > 0)) return msg('起始價需大於 0', true);
+    await upsert('watchlist', [o]); resetForm(wf); msg('已儲存'); render(); await refresh();
+  }); };
+
+  tf.onsubmit = e => { e.preventDefault(); guard(e.submitter, async () => {
+    const o = formData(tf); o.symbol = normSymbol(o.symbol); o.id = o.id || uid();
+    document.querySelectorAll('#txForm [data-for][hidden] input').forEach(i => o[i.name] = '');
+    const err = validateTx(o); if (err) return msg(err, true);
+    await upsert('transactions', [o]); resetForm(tf); msg('已儲存'); render(); await refresh();
+  }); };
+
+  $('#estimate').onclick = () => {
+    const f = tf.elements, gross = Number(f.shares.value) * Number(f.price.value);
+    if (f.market.value !== 'TW' || !gross) return msg('估算只適用台股，且需先填股數與價格。', true);
+    f.fee.value = Math.max(20, Math.floor(gross * 0.001425));
+    const s = normSymbol(f.symbol.value);
+    if (f.type.value !== 'sell') f.tax.value = '';
+    else if (/^00\d+B$/.test(s)) f.tax.value = '';
+    else f.tax.value = Math.floor(gross * (s.startsWith('00') ? 0.001 : 0.003));
+    msg('已估算（未計券商折扣、當沖減稅，債券 ETF 稅額請自行填寫），請依對帳單修改。');
+  };
+
+  document.addEventListener('click', e => {
+    const b = e.target.closest('button[data-edit],button[data-del]');
+    if (!b) return;
+    const table = b.dataset.edit || b.dataset.del, item = data[table].find(x => x.id === b.dataset.id);
+    if (!item) return;
+    if (b.dataset.edit) {
+      const f = table === 'watchlist' ? wf : tf;
+      resetForm(f); fillForm(f, item); if (f === tf) syncType();
+      f.scrollIntoView({ behavior: 'smooth' });
+    } else if (confirm(`刪除 ${item.symbol} ${item.date || item.startDate} 這筆資料？`)) {
+      guard(b, async () => { await remove(table, item.id); render(); });
+    }
+  });
+  document.querySelectorAll('[data-reset]').forEach(b => b.onclick = () => resetForm(b.form));
+
+  $('#refresh').onclick = e => guard(e.target, refresh);
+  let timer;
+  const auto = $('#auto');
+  auto.checked = LS.get('stk.auto', false);
+  const setTimer = () => { clearInterval(timer); if (auto.checked) timer = setInterval(() => document.hidden || refresh(), 60000); };
+  auto.onchange = () => { LS.set('stk.auto', auto.checked); setTimer(); };
+  setTimer();
+
+  $('#csvFile').onchange = e => guard(null, async () => {
+    const file = e.target.files[0]; if (!file) return;
+    const buf = await file.arrayBuffer();
+    let text;
+    try { text = new TextDecoder('utf-8', { fatal: true }).decode(buf); }
+    catch { text = new TextDecoder('big5').decode(buf); }
+    e.target.value = '';
+    const { fresh, skipped, errors } = csvToTx(text);
+    if (errors.length) return msg('未匯入。' + errors.slice(0, 5).join('；'), true);
+    if (!fresh.length) return msg(`沒有新資料（${skipped} 筆已存在）`);
+    if (!confirm(`匯入 ${fresh.length} 筆？` + (skipped ? `另有 ${skipped} 筆已存在，會略過。` : ''))) return;
+    await upsert('transactions', fresh); msg(`已匯入 ${fresh.length} 筆`); render(); await refresh();
+  });
+  $('#export').onclick = () => download(`交易紀錄_${today()}.csv`, [HEAD, ...data.transactions.map(t =>
+    KEYS.map(k => k === 'market' ? MKT[t[k]] : k === 'type' ? TYPE[t[k]] : t[k]))].map(r => r.map(csvCell).join(',')).join('\r\n'));
+
+  const cf = $('#cfgForm');
+  cf.elements.url.value = cfg.url; cf.elements.token.value = cfg.token;
+  cf.onsubmit = e => { e.preventDefault(); guard(e.submitter, async () => {
+    const next = formData(cf); next.url = next.url.trim();
+    if (next.url && !/^https:\/\/script\.google\.com\/.+\/exec$/.test(next.url)) return msg('網址需為 script.google.com 開頭、/exec 結尾', true);
+    const local = LS.get('stk.data', { transactions: [], watchlist: [] });
+    const prev = cfg; cfg = next;
+    if (online()) {
+      try {
+        const remote = (await api({ action: 'load' })).data;
+        data = remote;
+        const count = local.transactions.length + local.watchlist.length;
+        if (count && !remote.transactions.length && !remote.watchlist.length && confirm(`把這個瀏覽器裡的 ${count} 筆資料上傳到試算表？`)) {
+          await upsert('transactions', local.transactions);
+          await upsert('watchlist', local.watchlist);
+        }
+      } catch (err) { cfg = prev; throw err; }
+    }
+    LS.set('stk.cfg', cfg);
+    quotes = {}; market = [];
+    await load(); render(); await refresh();
+    if (online()) msg('已連線');
+  }); };
+
+  load().then(() => { render(); refresh(); });
+}
+init();

@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>股票紀錄</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>股票紀錄</h1>
+  <div class="tools">
+    <span id="updated" class="hint"></span>
+    <label><input type="checkbox" id="auto"> 每 60 秒更新</label>
+    <button id="refresh">重新整理報價</button>
+  </div>
+</header>
+<div id="market" class="cards"></div>
+<div id="msg"></div>
+<nav>
+  <button class="on" data-tab="tabWatch">追蹤清單</button>
+  <button data-tab="tabHold">持股與損益</button>
+  <button data-tab="tabTx">交易紀錄</button>
+  <button data-tab="tabCfg">設定</button>
+</nav>
+
+<section id="tabWatch">
+  <form id="watchForm" class="form">
+    <input type="hidden" name="id">
+    <label>市場<select name="market"><option value="TW">台股</option><option value="US">美股</option></select></label>
+    <label>代號<input name="symbol" required placeholder="2330 / AAPL"></label>
+    <button type="button" id="lookup">查價</button>
+    <label>名稱<input name="name"></label>
+    <label>目前價格<input name="current" readonly placeholder="按查價"></label>
+    <label>開始追蹤日<input type="date" name="startDate" required></label>
+    <label>起始價<input type="number" name="startPrice" step="any" min="0" required></label>
+    <label class="wide">備註<input name="note"></label>
+    <button type="submit" class="primary">儲存</button>
+    <button type="button" data-reset>清除</button>
+  </form>
+  <div class="scroll"><table id="watch"><thead><tr><th>代號</th><th>名稱</th><th>市場</th><th>開始日</th><th class="r">起始價</th><th class="r">目前價格</th><th class="r">漲跌</th><th class="r">漲跌幅</th><th>備註</th><th></th></tr></thead><tbody></tbody></table></div>
+</section>
+
+<section id="tabHold" hidden>
+  <div id="warnings" class="bad"></div>
+  <div id="totals" class="cards"></div>
+  <div class="scroll"><table id="holdings"><thead><tr><th>代號</th><th>名稱</th><th>市場</th><th class="r">股數</th><th class="r">平均成本</th><th class="r">投入成本</th><th class="r">目前價格</th><th class="r">市值</th><th class="r">未實現損益</th><th class="r">報酬率</th></tr></thead><tbody></tbody></table></div>
+  <p class="hint">成本採移動平均法，含買進手續費。未實現損益未扣除賣出時的手續費與交易稅。</p>
+  <h2>年度已實現損益與股利</h2>
+  <div class="scroll"><table id="years"><thead><tr><th>年度</th><th>市場</th><th class="r">已實現損益</th><th class="r">現金股利</th><th class="r">合計</th></tr></thead><tbody></tbody></table></div>
+</section>
+
+<section id="tabTx" hidden>
+  <form id="txForm" class="form">
+    <input type="hidden" name="id">
+    <label>日期<input type="date" name="date" required></label>
+    <label>市場<select name="market"><option value="TW">台股</option><option value="US">美股</option></select></label>
+    <label>代號<input name="symbol" required></label>
+    <label>名稱<input name="name"></label>
+    <label>類型<select name="type"><option value="buy">買進</option><option value="sell">賣出</option><option value="cashdiv">現金股利</option><option value="stockdiv">股票股利</option></select></label>
+    <label data-for="buy sell stockdiv">股數<input type="number" name="shares" step="any" min="0"></label>
+    <label data-for="buy sell">價格<input type="number" name="price" step="any" min="0"></label>
+    <label data-for="cashdiv">股利金額<input type="number" name="amount" step="any" min="0"></label>
+    <label data-for="buy sell cashdiv">手續費<input type="number" name="fee" step="any" min="0"></label>
+    <label data-for="buy sell cashdiv">稅<input type="number" name="tax" step="any" min="0"></label>
+    <button type="button" id="estimate" data-for="buy sell">估算費用</button>
+    <label class="wide">備註<input name="note"></label>
+    <button type="submit" class="primary">儲存</button>
+    <button type="button" data-reset>清除</button>
+  </form>
+  <div class="tools"><label class="file">匯入 CSV <input type="file" id="csvFile" accept=".csv"></label><button id="export">匯出 CSV</button></div>
+  <div class="scroll"><table id="txs"><thead><tr><th>日期</th><th>市場</th><th>代號</th><th>名稱</th><th>類型</th><th class="r">股數</th><th class="r">價格</th><th class="r">手續費</th><th class="r">稅</th><th class="r">股利</th><th>備註</th><th></th></tr></thead><tbody></tbody></table></div>
+</section>
+
+<section id="tabCfg" hidden>
+  <form id="cfgForm" class="form">
+    <label class="wide">Apps Script 網頁應用程式網址<input name="url" placeholder="https://script.google.com/macros/s/…/exec"></label>
+    <label>通行碼<input type="password" name="token" autocomplete="off"></label>
+    <button type="submit" class="primary">儲存並連線</button>
+  </form>
+  <p class="hint">網址和通行碼只存在這個瀏覽器。每台裝置第一次使用時各輸入一次。兩欄清空後儲存，會回到本機模式。</p>
+</section>
+
+<script src="calc.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

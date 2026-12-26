@@ -1,0 +1,29 @@
+:root{--bg:#f6f7f9;--card:#fff;--text:#1f2328;--muted:#6b7280;--line:#e3e6ea;--up:#d32f2f;--down:#188038}
+@media (prefers-color-scheme:dark){:root{--bg:#15171a;--card:#1e2126;--text:#e6e8eb;--muted:#9aa1ab;--line:#31363d;--up:#ff6b6b;--down:#4cc46e}}
+*{box-sizing:border-box}
+body{margin:0 auto;max-width:1200px;padding:16px;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,"Microsoft JhengHei",sans-serif}
+header,.tools{display:flex;gap:12px;align-items:center;flex-wrap:wrap;justify-content:space-between}
+h1{font-size:20px;margin:0}h2{font-size:16px}
+[hidden]{display:none!important}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px;margin:12px 0}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px 12px}
+.label,.hint{color:var(--muted);font-size:13px}
+.big{font-size:22px;font-weight:600}
+.up{color:var(--up)}.down{color:var(--down)}.flat{color:var(--muted)}
+#msg{min-height:22px;font-size:13px;color:var(--muted)}#msg.bad,.bad{color:var(--up)}
+nav{display:flex;gap:4px;border-bottom:1px solid var(--line);margin-bottom:12px;flex-wrap:wrap}
+nav button{border:0;background:none;border-bottom:2px solid transparent;border-radius:0}
+nav button.on{border-bottom-color:var(--text);font-weight:600}
+button,input,select{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:5px 10px}
+button{cursor:pointer}button:disabled{opacity:.5}
+button.primary{background:var(--text);color:var(--card)}
+.form{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px;margin-bottom:12px}
+.form label{display:flex;flex-direction:column;font-size:13px;color:var(--muted)}
+.form input,.form select{color:var(--text);width:140px}
+.form .wide{flex:1;min-width:220px}.form .wide input{width:100%}
+.scroll{overflow-x:auto;background:var(--card);border:1px solid var(--line);border-radius:8px;margin-top:8px}
+table{width:100%;border-collapse:collapse;white-space:nowrap}
+th,td{padding:7px 10px;border-bottom:1px solid var(--line);text-align:left}
+th{font-size:13px;color:var(--muted);font-weight:500}
+.r{text-align:right;font-variant-numeric:tabular-nums}
+td button{padding:1px 8px;font-size:13px}
