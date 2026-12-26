@@ -3,7 +3,7 @@
  * 綁定在一份 Google 試算表上。通行碼放在「專案設定 → 指令碼屬性 → TOKEN」。
  */
 const TABLES = {
-  transactions: ['id','date','market','symbol','name','type','shares','price','fee','tax','amount','note'],
+  transactions: ['id','date','market','symbol','name','type','shares','price','fee','tax','amount','note','broker'],
   watchlist:    ['id','market','symbol','name','startDate','startPrice','note','startMode','priceDate']
 };
 const UA = { 'User-Agent': 'Mozilla/5.0' };

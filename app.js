@@ -60,7 +60,7 @@ async function refresh() {
   const want = new Map();
   data.watchlist.filter(w => w.market !== 'IDX').forEach(w => want.set(w.market + ':' + w.symbol, { market: w.market, symbol: w.symbol }));
   Calc.positions(data.transactions).list.filter(p => p.shares > 0)
-    .forEach(p => want.set(p.key, { market: p.market, symbol: p.symbol }));
+    .forEach(p => want.set(p.market + ':' + p.symbol, { market: p.market, symbol: p.symbol }));
   const errors = [];
   await fillPending().catch(e => errors.push('收盤價：' + e.message));
   data.watchlist.filter(w => w.market !== 'IDX').forEach(w => want.set(w.market + ':' + w.symbol, { market: w.market, symbol: w.symbol }));
@@ -146,29 +146,68 @@ function renderIdx() {
   }).join('') || '<tr><td colspan="9" class="hint">尚未加入追蹤指數</td></tr>';
 }
 
+const BROKERS = ['元大', '凱基', '富邦', '國泰', '永豐金', '群益', '元富', '玉山', '中信', '兆豐'];
+const NONE = '未指定';
+const brokerName = b => b || NONE;
+function renderBrokers() {
+  const used = [...new Set(data.transactions.map(t => String(t.broker || '').trim()))].sort();
+  $('#brokers').innerHTML = [...new Set([...used.filter(Boolean), ...BROKERS])].map(b => `<option value="${esc(b)}">`).join('');
+  const sel = $('#brokerFilter'), prev = sel.value || '*';
+  sel.innerHTML = '<option value="*">全部券商</option>' + used.map(b => `<option value="=${esc(b)}">${esc(brokerName(b))}</option>`).join('');
+  sel.value = [...sel.options].some(o => o.value === prev) ? prev : '*';
+}
+// 未實現損益；缺報價回傳 null
+function unrealized(p) {
+  if (p.shares <= 0) return 0;
+  const q = quotes[p.market + ':' + p.symbol];
+  return q && q.price !== null ? q.price * p.shares - p.cost : null;
+}
+
 function renderHoldings() {
+  renderBrokers();
+  const pick = $('#brokerFilter').value, all = pick === '*';
+  const match = x => all || x.broker === pick.slice(1);
   const { list, realized, warnings } = Calc.positions(data.transactions);
   $('#warnings').innerHTML = warnings.map(w => `<div>${esc(w)}</div>`).join('');
-  const held = list.filter(p => p.shares > 0).sort((a, b) => a.key.localeCompare(b.key));
+  const groups = Calc.bySymbol(list.filter(match));
+  // 全部券商且同一檔分散在多家時，合併列下面列出各券商
+  const expand = (g, keep, row) => {
+    const parts = g.parts.filter(keep);
+    if (parts.length <= 1) return row(g, brokerName(parts[0]?.broker ?? g.parts[0].broker), false);
+    return row(g, '合計', false) + parts.map(p => row({ ...p, name: g.name }, brokerName(p.broker), true)).join('');
+  };
   const sum = {};
-  $('#holdings tbody').innerHTML = held.map(p => {
-    const q = quotes[p.key], price = q ? q.price : null;
+  const holdRow = (p, broker, sub) => {
+    const q = quotes[p.market + ':' + p.symbol], price = q ? q.price : null;
     const value = price === null ? null : price * p.shares, d = value === null ? null : value - p.cost;
-    const s = sum[p.market] || (sum[p.market] = { cost: 0, value: 0, missing: 0 });
-    s.cost += p.cost; if (value === null) s.missing++; else s.value += value;
     const c = d === null ? '' : cls(d);
-    return `<tr><td>${esc(p.symbol)}</td><td>${esc(p.name || q?.name)}</td><td>${MKT[p.market]}</td>
+    return `<tr${sub ? ' class="sub"' : ''}><td>${sub ? '' : esc(p.symbol)}</td><td>${sub ? '' : esc(p.name || q?.name)}</td><td>${sub ? '' : MKT[p.market]}</td><td>${esc(broker)}</td>
       <td class="r">${fmt(p.shares, 4)}</td><td class="r">${fmt(p.cost / p.shares)}</td><td class="r">${fmt(p.cost)}</td>
       <td class="r">${fmt(price, 4)}</td><td class="r">${fmt(value)}</td>
       <td class="r ${c}">${signed(d)}</td><td class="r ${c}">${d === null || !p.cost ? '—' : pct(d / p.cost * 100)}</td></tr>`;
-  }).join('') || '<tr><td colspan="10" class="hint">目前沒有持股</td></tr>';
+  };
+  const held = groups.filter(g => g.shares > 0);
+  held.forEach(p => {
+    const q = quotes[p.key], s = sum[p.market] || (sum[p.market] = { cost: 0, value: 0, missing: 0 });
+    s.cost += p.cost; if (!q || q.price === null) s.missing++; else s.value += q.price * p.shares;
+  });
+  $('#holdings tbody').innerHTML = held.map(g => expand(g, p => p.shares > 0, holdRow)).join('')
+    || '<tr><td colspan="11" class="hint">目前沒有持股</td></tr>';
   $('#totals').innerHTML = Object.entries(sum).map(([m, s]) => {
     const d = s.missing ? null : s.value - s.cost;
     return `<div class="card"><div class="label">${MKT[m]}（${m === 'TW' ? 'TWD' : 'USD'}）</div>
       <div>投入成本 ${fmt(s.cost)}</div><div>市值 ${s.missing ? '—（有股票缺報價）' : fmt(s.value)}</div>
       <div class="${d === null ? '' : cls(d)}">未實現 ${d === null ? '—' : signed(d) + '（' + pct(s.cost ? d / s.cost * 100 : 0) + '）'}</div></div>`;
   }).join('');
-  $('#years tbody').innerHTML = Calc.byYear(realized).map(y => `<tr><td>${esc(y.year)}</td><td>${MKT[y.market]}</td>
+  const money = v => `<td class="r ${v === null ? '' : cls(v)}">${signed(v)}</td>`;
+  const stockRow = (p, broker, sub) => {
+    const u = unrealized(p);
+    return `<tr${sub ? ' class="sub"' : ''}><td>${sub ? '' : esc(p.symbol)}</td><td>${sub ? '' : esc(p.name || quotes[p.market + ':' + p.symbol]?.name)}</td><td>${sub ? '' : MKT[p.market]}</td><td>${esc(broker)}</td>
+      <td class="r">${fmt(p.shares, 4)}</td>${money(u)}${money(p.realized)}<td class="r">${fmt(p.dividend)}</td>${money(u === null ? null : u + p.realized + p.dividend)}</tr>`;
+  };
+  $('#stocks tbody').innerHTML = groups.map(g => expand(g, () => true, stockRow)).join('')
+    || '<tr><td colspan="9" class="hint">尚無交易紀錄</td></tr>';
+  $('#years tbody').innerHTML = Calc.byYear(realized.filter(match)).map(y => `<tr><td>${esc(y.year)}</td><td>${MKT[y.market]}</td>
     <td class="r ${cls(y.pnl)}">${signed(y.pnl)}</td><td class="r">${fmt(y.dividend)}</td>
     <td class="r ${cls(y.pnl + y.dividend)}">${signed(y.pnl + y.dividend)}</td></tr>`).join('')
     || '<tr><td colspan="5" class="hint">尚無已實現損益或股利</td></tr>';
@@ -176,11 +215,11 @@ function renderHoldings() {
 
 function renderTx() {
   const rows = [...data.transactions].sort((a, b) => b.date.localeCompare(a.date));
-  $('#txs tbody').innerHTML = rows.map(t => `<tr><td>${esc(t.date)}</td><td>${MKT[t.market]}</td><td>${esc(t.symbol)}</td><td>${esc(t.name)}</td>
+  $('#txs tbody').innerHTML = rows.map(t => `<tr><td>${esc(t.date)}</td><td>${MKT[t.market]}</td><td>${esc(t.symbol)}</td><td>${esc(t.name)}</td><td>${esc(t.broker)}</td>
     <td class="${t.type === 'buy' ? 'up' : t.type === 'sell' ? 'down' : ''}">${TYPE[t.type] || ''}</td>
     <td class="r">${esc(t.shares)}</td><td class="r">${esc(t.price)}</td><td class="r">${esc(t.fee)}</td><td class="r">${esc(t.tax)}</td><td class="r">${esc(t.amount)}</td><td>${esc(t.note)}</td>
     <td><button data-edit="transactions" data-id="${esc(t.id)}">改</button> <button data-del="transactions" data-id="${esc(t.id)}">刪</button></td></tr>`).join('')
-    || '<tr><td colspan="12" class="hint">尚無交易紀錄</td></tr>';
+    || '<tr><td colspan="13" class="hint">尚無交易紀錄</td></tr>';
 }
 
 /* ---------- 表單 ---------- */
@@ -283,8 +322,8 @@ async function saveTracked(form, o) {
 }
 
 /* ---------- CSV ---------- */
-const HEAD = ['日期', '市場', '代號', '名稱', '類型', '股數', '價格', '手續費', '交易稅', '股利金額', '備註'];
-const KEYS = ['date', 'market', 'symbol', 'name', 'type', 'shares', 'price', 'fee', 'tax', 'amount', 'note'];
+const HEAD = ['日期', '市場', '代號', '名稱', '類型', '股數', '價格', '手續費', '交易稅', '股利金額', '備註', '券商'];
+const KEYS = ['date', 'market', 'symbol', 'name', 'type', 'shares', 'price', 'fee', 'tax', 'amount', 'note', 'broker'];
 function parseCSV(text) {
   const rows = []; let row = [], cell = '', q = false;
   text = text.replace(/^\ufeff/, '');
@@ -353,6 +392,7 @@ function init() {
   const idxSort = $('#idxSort');
   idxSort.value = LS.get('stk.idxSort', 'date') === 'symbol' ? 'symbol' : 'date';
   idxSort.onchange = () => { LS.set('stk.idxSort', idxSort.value); renderIdx(); };
+  $('#brokerFilter').onchange = renderHoldings;
   const sort = $('#watchSort');
   sort.value = LS.get('stk.sort', 'date') === 'symbol' ? 'symbol' : 'date';
   sort.onchange = () => { LS.set('stk.sort', sort.value); renderWatch(); };
@@ -383,7 +423,11 @@ function init() {
     const o = formData(tf); o.symbol = normSymbol(o.symbol); o.id = o.id || uid();
     document.querySelectorAll('#txForm [data-for][hidden] input').forEach(i => o[i.name] = '');
     const err = validateTx(o); if (err) return msg(err, true);
-    await upsert('transactions', [o]); resetForm(tf); msg('已儲存'); render(); await refresh();
+    o.broker = o.broker.trim();
+    await upsert('transactions', [o]);
+    const lost = o.broker && data.transactions.find(t => t.id === o.id)?.broker !== o.broker;
+    resetForm(tf); render(); await refresh();
+    msg(lost ? '券商欄位沒有存進試算表：請更新 Apps Script 並部署新版本，再修改這筆資料。' : '已儲存', !!lost);
   }); };
 
   $('#estimate').onclick = () => {

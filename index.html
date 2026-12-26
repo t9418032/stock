@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex">
 <title>股票紀錄</title>
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=9">
 </head>
 <body>
 <header>
@@ -66,9 +66,12 @@
 
 <section id="tabHold" hidden>
   <div id="warnings" class="bad"></div>
+  <div class="tools" style="justify-content:flex-start"><label>券商 <select id="brokerFilter"></select></label></div>
   <div id="totals" class="cards"></div>
-  <div class="scroll"><table id="holdings"><thead><tr><th>代號</th><th>名稱</th><th>市場</th><th class="r">股數</th><th class="r">平均成本</th><th class="r">投入成本</th><th class="r">目前價格</th><th class="r">市值</th><th class="r">未實現損益</th><th class="r">報酬率</th></tr></thead><tbody></tbody></table></div>
+  <div class="scroll"><table id="holdings"><thead><tr><th>代號</th><th>名稱</th><th>市場</th><th>券商</th><th class="r">股數</th><th class="r">平均成本</th><th class="r">投入成本</th><th class="r">目前價格</th><th class="r">市值</th><th class="r">未實現損益</th><th class="r">報酬率</th></tr></thead><tbody></tbody></table></div>
   <p class="hint">成本採移動平均法，含買進手續費。未實現損益未扣除賣出時的手續費與交易稅。</p>
+  <h2>個股損益</h2>
+  <div class="scroll"><table id="stocks"><thead><tr><th>代號</th><th>名稱</th><th>市場</th><th>券商</th><th class="r">持股</th><th class="r">未實現損益</th><th class="r">已實現損益</th><th class="r">現金股利</th><th class="r">合計</th></tr></thead><tbody></tbody></table></div>
   <h2>年度已實現損益與股利</h2>
   <div class="scroll"><table id="years"><thead><tr><th>年度</th><th>市場</th><th class="r">已實現損益</th><th class="r">現金股利</th><th class="r">合計</th></tr></thead><tbody></tbody></table></div>
 </section>
@@ -80,6 +83,8 @@
     <label>市場<select name="market"><option value="TW">台股</option><option value="US">美股</option></select></label>
     <label>代號<input name="symbol" required></label>
     <label>名稱<input name="name"></label>
+    <label>券商<input name="broker" list="brokers" placeholder="例如 元大"></label>
+    <datalist id="brokers"></datalist>
     <label>類型<select name="type"><option value="buy">買進</option><option value="sell">賣出</option><option value="cashdiv">現金股利</option><option value="stockdiv">股票股利</option></select></label>
     <label data-for="buy sell stockdiv">股數<input type="number" name="shares" step="any" min="0"></label>
     <label data-for="buy sell">價格<input type="number" name="price" step="any" min="0"></label>
@@ -92,7 +97,7 @@
     <button type="button" data-reset>清除</button>
   </form>
   <div class="tools"><label class="file">匯入 CSV <input type="file" id="csvFile" accept=".csv"></label><button id="export">匯出 CSV</button></div>
-  <div class="scroll"><table id="txs"><thead><tr><th>日期</th><th>市場</th><th>代號</th><th>名稱</th><th>類型</th><th class="r">股數</th><th class="r">價格</th><th class="r">手續費</th><th class="r">稅</th><th class="r">股利</th><th>備註</th><th></th></tr></thead><tbody></tbody></table></div>
+  <div class="scroll"><table id="txs"><thead><tr><th>日期</th><th>市場</th><th>代號</th><th>名稱</th><th>券商</th><th>類型</th><th class="r">股數</th><th class="r">價格</th><th class="r">手續費</th><th class="r">稅</th><th class="r">股利</th><th>備註</th><th></th></tr></thead><tbody></tbody></table></div>
 </section>
 
 <section id="tabCfg" hidden>
@@ -104,7 +109,7 @@
   <p class="hint">網址和通行碼只存在這個瀏覽器。每台裝置第一次使用時各輸入一次。兩欄清空後儲存，會回到本機模式。</p>
 </section>
 
-<script src="calc.js?v=2"></script>
-<script src="app.js?v=8"></script>
+<script src="calc.js?v=9"></script>
+<script src="app.js?v=9"></script>
 </body>
 </html>
