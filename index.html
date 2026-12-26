@@ -20,6 +20,7 @@
 <div id="msg"></div>
 <nav>
   <button class="on" data-tab="tabWatch">追蹤清單</button>
+  <button data-tab="tabRange">指數區間</button>
   <button data-tab="tabHold">持股與損益</button>
   <button data-tab="tabTx">交易紀錄</button>
   <button data-tab="tabCfg">設定</button>
@@ -40,7 +41,18 @@
     <button type="submit" class="primary">儲存</button>
     <button type="button" data-reset>清除</button>
   </form>
+  <div class="tools" style="justify-content:flex-start"><label>排序方式 <select id="watchSort"><option value="date">追蹤日期</option><option value="symbol">代號</option></select></label></div>
   <div class="scroll"><table id="watch"><thead><tr><th>代號</th><th>名稱</th><th>市場</th><th>開始日</th><th class="r">起始價</th><th class="r">目前價格</th><th class="r">漲跌</th><th class="r">漲跌幅</th><th>備註</th><th></th></tr></thead><tbody></tbody></table></div>
+</section>
+
+<section id="tabRange" hidden>
+  <form id="rangeForm" class="form">
+    <label>起始日<input type="date" name="start" required></label>
+    <label>結束日（空白＝目前）<input type="date" name="end"></label>
+    <button type="submit" class="primary">查詢</button>
+  </form>
+  <div class="scroll"><table id="range"><thead><tr><th>指數</th><th>起始日</th><th class="r">起始值</th><th>結束日</th><th class="r">結束值</th><th class="r">漲跌</th><th class="r">漲跌幅</th></tr></thead><tbody></tbody></table></div>
+  <p class="hint">以收盤價比較；休市日取前一個交易日，表中顯示實際日期。台指期取各日期當時的近月合約（括號內為月份），跨月比較包含換月價差。</p>
 </section>
 
 <section id="tabHold" hidden>
@@ -84,6 +96,6 @@
 </section>
 
 <script src="calc.js?v=2"></script>
-<script src="app.js?v=2"></script>
+<script src="app.js?v=5"></script>
 </body>
 </html>
