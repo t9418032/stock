@@ -20,6 +20,7 @@ function doPost(e) {
       case 'remove': return out(withLock(() => remove(req.table, req.id)));
       case 'quotes': return out({ ok: true, quotes: getQuotes(req.list || []) });
       case 'close':  return out({ ok: true, result: getClose(req.market, req.symbol, req.date) });
+      case 'tradingDay': return out({ ok: true, date: getTradingDay(req.market, req.back, req.date) });
       case 'market': return out({ ok: true, market: getMarket() });
       default:       return out({ ok: false, error: '未知的動作' });
     }
@@ -247,6 +248,26 @@ function waitForToday(best, tz, date) {
   return date === today && best.date !== today && weekday ? { status: 'pending' } : best;
 }
 
+// 交易日查詢。back=5 代表今天以前第 5 個交易日；否則回傳 date 當天或之前最近的交易日。
+// 台股以 2330、美股以道瓊的日線當交易日曆
+function getTradingDay(market, back, date) {
+  const tz = market === 'US' ? 'America/New_York' : 'Asia/Taipei';
+  const ticker = market === 'US' ? '^DJI' : '2330.TW';
+  const fmtDate = d => Utilities.formatDate(d, tz, 'yyyy-MM-dd');
+  const now = Math.floor(Date.now() / 1000);
+  const res = UrlFetchApp.fetch('https://query1.finance.yahoo.com/v8/finance/chart/' + encodeURIComponent(ticker) +
+    '?interval=1d&period1=' + (now - 420 * 86400) + '&period2=' + (now + 86400), { headers: UA, muteHttpExceptions: true });
+  if (res.getResponseCode() !== 200) throw new Error('Yahoo 回應 ' + res.getResponseCode());
+  const r = JSON.parse(res.getContentText()).chart.result[0];
+  const closes = r.indicators.quote[0].close || [];
+  const days = (r.timestamp || []).filter((ts, i) => closes[i] !== null).map(ts => fmtDate(new Date(ts * 1000)));
+  const today = fmtDate(new Date());
+  const list = back ? days.filter(d => d < today) : days.filter(d => d <= String(date));
+  const found = list[list.length - (back ? Number(back) : 1)];
+  if (!found) throw new Error('查不到交易日');
+  return found;
+}
+
 /* ---------- 指數追蹤 ---------- */
 const INDEXES = {
   TAIEX: { ticker: '^TWII', tz: 'Asia/Taipei',      closeAt: '14:00' },
@@ -338,5 +359,6 @@ function testQuotes() {
   console.log(JSON.stringify(getQuotes([
     { market: 'TW', symbol: '2330' }, { market: 'TW', symbol: '6488' }, { market: 'US', symbol: 'AAPL' }]), null, 2));
   console.log(JSON.stringify(getClose('TW', '2330', '2026-12-01')));
+  console.log('前5個交易日 ' + getTradingDay('TW', 5));
   Object.keys(INDEXES).forEach(s => console.log(s + ' ' + JSON.stringify(getClose('IDX', s, '2026-12-01'))));
 }

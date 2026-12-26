@@ -34,6 +34,7 @@
     <button type="button" id="lookup">查價</button>
     <label>名稱<input name="name"></label>
     <label>目前價格<input name="current" readonly placeholder="按查價"></label>
+    <label>快速選擇<select name="preset"><option value="">自訂日期</option><option value="d5">前 5 個交易日</option><option value="m1">前一個月</option><option value="m3">前一季</option><option value="m6">前半年</option><option value="m12">前一年</option></select></label>
     <label>開始追蹤日<input type="date" name="startDate" required></label>
     <label>起始價方式<select name="startMode"><option value="manual">手動輸入</option><option value="close">開始日收盤價</option></select></label>
     <label>起始價<input type="number" name="startPrice" step="any" min="0"></label>
@@ -50,6 +51,7 @@
     <input type="hidden" name="id">
     <input type="hidden" name="market" value="IDX">
     <label>指數<select name="symbol"><option value="TAIEX">加權指數</option><option value="TXF">台指期近月</option><option value="DJI">道瓊工業</option><option value="SPX">S&amp;P 500</option><option value="IXIC">那斯達克</option><option value="SOX">費城半導體</option></select></label>
+    <label>快速選擇<select name="preset"><option value="">自訂日期</option><option value="d5">前 5 個交易日</option><option value="m1">前一個月</option><option value="m3">前一季</option><option value="m6">前半年</option><option value="m12">前一年</option></select></label>
     <label>開始追蹤日<input type="date" name="startDate" required></label>
     <label>起始值方式<select name="startMode"><option value="manual">手動輸入</option><option value="close">開始日收盤價</option></select></label>
     <label>起始值<input type="number" name="startPrice" step="any" min="0"></label>
@@ -103,6 +105,6 @@
 </section>
 
 <script src="calc.js?v=2"></script>
-<script src="app.js?v=6"></script>
+<script src="app.js?v=7"></script>
 </body>
 </html>

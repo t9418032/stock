@@ -190,6 +190,41 @@ function resetForm(f) {
   if (f.getAttribute('id') === 'txForm') syncType();
   else syncStartMode(f);
 }
+/* ---------- 開始日快速選擇 ---------- */
+// 往前推 n 個月；月底不足時取該月最後一天
+function monthsBefore(iso, n) {
+  const [y, m, d] = iso.split('-').map(Number);
+  const last = new Date(Date.UTC(y, m - n, 0)).getUTCDate();
+  return new Date(Date.UTC(y, m - 1 - n, Math.min(d, last))).toISOString().slice(0, 10);
+}
+async function presetDate(o) {
+  const market = o.market === 'IDX' ? (['TAIEX', 'TXF'].includes(o.symbol) ? 'TW' : 'US') : o.market;
+  const body = o.preset === 'd5' ? { back: 5 } : { date: monthsBefore(today(), Number(o.preset.slice(1))) };
+  if (!online()) {
+    if (body.back) throw new Error('本機模式無法計算交易日，請自行選擇日期。');
+    return body.date;
+  }
+  return (await api({ action: 'tradingDay', market, ...body })).date;
+}
+async function applyPreset(form) {
+  const o = formData(form);
+  if (!o.preset) return;
+  msg('計算日期…');
+  form.elements.startDate.value = await presetDate(o);
+  msg('開始追蹤日：' + form.elements.startDate.value);
+}
+function bindPreset(form) {
+  const f = form.elements;
+  const run = () => guard(null, () => applyPreset(form));
+  f.preset.onchange = () => {
+    if (!f.preset.value) return;
+    if (online()) { f.startMode.value = 'close'; f.startPrice.value = ''; syncStartMode(form); }
+    run();
+  };
+  (f.market.tagName === 'SELECT' ? f.market : f.symbol).addEventListener('change', run);
+  f.startDate.addEventListener('input', () => { f.preset.value = ''; });
+}
+
 function syncStartMode(form) {
   const f = form.elements, auto = f.startMode.value === 'close';
   f.startPrice.readOnly = auto;
@@ -226,6 +261,8 @@ function validateTx(t) {
 
 // 追蹤清單與指數追蹤共用
 async function saveTracked(form, o) {
+  if (o.preset) o.startDate = await presetDate(o);
+  delete o.preset;
   let note = '已儲存';
   if (o.startMode === 'close') {
     if (!online()) return msg('本機模式抓不到收盤價，請改用手動輸入。', true);
@@ -310,6 +347,7 @@ function init() {
     const o = formData(xf); o.id = o.id || uid(); o.name = IDX[o.symbol];
     await saveTracked(xf, o);
   }); };
+  bindPreset(wf); bindPreset(xf);
   const idxSort = $('#idxSort');
   idxSort.value = LS.get('stk.idxSort', 'date') === 'symbol' ? 'symbol' : 'date';
   idxSort.onchange = () => { LS.set('stk.idxSort', idxSort.value); renderIdx(); };
