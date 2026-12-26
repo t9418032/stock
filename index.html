@@ -34,7 +34,8 @@
     <label>名稱<input name="name"></label>
     <label>目前價格<input name="current" readonly placeholder="按查價"></label>
     <label>開始追蹤日<input type="date" name="startDate" required></label>
-    <label>起始價<input type="number" name="startPrice" step="any" min="0" required></label>
+    <label>起始價方式<select name="startMode"><option value="manual">手動輸入</option><option value="close">開始日收盤價</option></select></label>
+    <label>起始價<input type="number" name="startPrice" step="any" min="0"></label>
     <label class="wide">備註<input name="note"></label>
     <button type="submit" class="primary">儲存</button>
     <button type="button" data-reset>清除</button>
@@ -82,7 +83,7 @@
   <p class="hint">網址和通行碼只存在這個瀏覽器。每台裝置第一次使用時各輸入一次。兩欄清空後儲存，會回到本機模式。</p>
 </section>
 
-<script src="calc.js"></script>
-<script src="app.js"></script>
+<script src="calc.js?v=2"></script>
+<script src="app.js?v=2"></script>
 </body>
 </html>

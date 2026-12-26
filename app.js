@@ -61,6 +61,8 @@ async function refresh() {
   Calc.positions(data.transactions).list.filter(p => p.shares > 0)
     .forEach(p => want.set(p.key, { market: p.market, symbol: p.symbol }));
   const errors = [];
+  await fillPending().catch(e => errors.push('收盤價：' + e.message));
+  data.watchlist.forEach(w => want.set(w.market + ':' + w.symbol, { market: w.market, symbol: w.symbol }));
   await Promise.all([
     api({ action: 'market' }).then(r => market = r.market).catch(e => errors.push('大盤：' + e.message)),
     want.size ? api({ action: 'quotes', list: [...want.values()] }).then(r => quotes = r.quotes).catch(e => errors.push('個股：' + e.message)) : null
@@ -92,7 +94,7 @@ function renderWatch() {
     const d = price !== null && start ? price - start : null;
     const c = d === null ? '' : cls(d);
     return `<tr><td>${esc(w.symbol)}</td><td>${esc(w.name || q?.name)}</td><td>${MKT[w.market] || ''}</td>
-      <td>${esc(w.startDate)}</td><td class="r">${fmt(start, 4)}</td>
+      <td>${esc(w.startDate)}</td><td class="r">${start ? fmt(start, 4) : '待收盤'}${w.startMode === 'close' && start ? `<small class="hint"> 收盤${w.priceDate && w.priceDate !== w.startDate ? ' ' + esc(w.priceDate.slice(5)) : ''}</small>` : ''}</td>
       <td class="r ${c}" title="${esc(q ? q.kind + ' ' + q.time : '')}">${fmt(price, 4)}${q && q.kind !== '成交' ? `<small> ${esc(q.kind)}</small>` : ''}</td>
       <td class="r ${c}">${signed(d)}</td><td class="r ${c}">${d === null ? '—' : pct(d / start * 100)}</td>
       <td>${esc(w.note)}</td>
@@ -144,6 +146,22 @@ function resetForm(f) {
   f.reset(); f.elements.id.value = '';
   const d = f.elements.date || f.elements.startDate; d.value = today();
   if (f.getAttribute('id') === 'txForm') syncType();
+  else syncStartMode();
+}
+function syncStartMode() {
+  const f = $('#watchForm').elements, auto = f.startMode.value === 'close';
+  f.startPrice.readOnly = auto;
+  f.startPrice.placeholder = auto ? '自動帶入' : '';
+}
+const fetchClose = w => api({ action: 'close', market: w.market, symbol: w.symbol, date: w.startDate }).then(r => r.result);
+// 存檔時尚未收盤的追蹤股票，之後更新報價時補上收盤價
+async function fillPending() {
+  const done = [];
+  for (const w of data.watchlist.filter(x => x.startMode === 'close' && !x.startPrice)) {
+    const r = await fetchClose(w);
+    if (r.status === 'ok') done.push({ ...w, startPrice: String(r.close), priceDate: r.date });
+  }
+  if (done.length) await upsert('watchlist', done);
 }
 function syncType() {
   const t = $('#txForm').elements.type.value;
@@ -227,6 +245,7 @@ function init() {
   const wf = $('#watchForm'), tf = $('#txForm');
   resetForm(wf); resetForm(tf);
   tf.elements.type.onchange = syncType;
+  wf.elements.startMode.onchange = () => { wf.elements.startPrice.value = ''; syncStartMode(); };
 
   $('#lookup').onclick = e => guard(e.target, async () => {
     if (!online()) return msg('本機模式沒有即時報價，請手動輸入。', true);
@@ -237,7 +256,7 @@ function init() {
     if (!q) return msg('查不到 ' + s + '，請確認代號與市場。', true);
     wf.elements.name.value = q.name;
     wf.elements.current.value = q.price;
-    if (wf.elements.startDate.value === today() && !wf.elements.startPrice.value) wf.elements.startPrice.value = q.price;
+    if (wf.elements.startMode.value === 'manual' && wf.elements.startDate.value === today() && !wf.elements.startPrice.value) wf.elements.startPrice.value = q.price;
     msg(`${s} ${q.name}：${q.price}（${q.kind} ${q.time}）`);
   });
 
@@ -245,8 +264,21 @@ function init() {
     const o = formData(wf); delete o.current;
     o.symbol = normSymbol(o.symbol); o.id = o.id || uid();
     if (!/^[A-Z0-9.\-]{1,12}$/.test(o.symbol)) return msg('代號格式錯誤', true);
-    if (!(Number(o.startPrice) > 0)) return msg('起始價需大於 0', true);
-    await upsert('watchlist', [o]); resetForm(wf); msg('已儲存'); render(); await refresh();
+    let note = '已儲存';
+    if (o.startMode === 'close') {
+      if (!online()) return msg('本機模式抓不到收盤價，請改用手動輸入。', true);
+      msg('查詢收盤價…');
+      const r = await fetchClose(o);
+      if (r.status === 'none') return msg(`查不到 ${o.symbol} 在 ${o.startDate} 的收盤價，請確認代號與日期，或改用手動輸入。`, true);
+      o.startPrice = r.status === 'ok' ? String(r.close) : '';
+      o.priceDate = r.status === 'ok' ? r.date : '';
+      note = r.status !== 'ok' ? '已儲存，尚未收盤；收盤後按「重新整理報價」會補上起始價。'
+        : r.date !== o.startDate ? `已儲存。${o.startDate} 沒有交易資料，使用 ${r.date} 的收盤價 ${r.close}。` : `已儲存，收盤價 ${r.close}`;
+    } else {
+      if (!(Number(o.startPrice) > 0)) return msg('起始價需大於 0', true);
+      o.priceDate = '';
+    }
+    await upsert('watchlist', [o]); resetForm(wf); render(); await refresh(); msg(note);
   }); };
 
   tf.onsubmit = e => { e.preventDefault(); guard(e.submitter, async () => {
@@ -274,7 +306,7 @@ function init() {
     if (!item) return;
     if (b.dataset.edit) {
       const f = table === 'watchlist' ? wf : tf;
-      resetForm(f); fillForm(f, item); if (f === tf) syncType();
+      resetForm(f); fillForm(f, item); if (f === tf) syncType(); else { f.elements.startMode.value = item.startMode || 'manual'; syncStartMode(); }
       f.scrollIntoView({ behavior: 'smooth' });
     } else if (confirm(`刪除 ${item.symbol} ${item.date || item.startDate} 這筆資料？`)) {
       guard(b, async () => { await remove(table, item.id); render(); });
