@@ -156,11 +156,16 @@ function renderBrokers() {
   sel.innerHTML = '<option value="*">全部券商</option>' + used.map(b => `<option value="=${esc(b)}">${esc(brokerName(b))}</option>`).join('');
   sel.value = [...sel.options].some(o => o.value === prev) ? prev : '*';
 }
+// 持股扣掉預估賣出費用後可拿回的金額；分散多家券商時分開計算
+function netValue(p, price) {
+  const parts = p.parts || [p];
+  return price * p.shares - parts.reduce((s, x) => s + Calc.sellCost(p.market, p.symbol, x.shares, price), 0);
+}
 // 未實現損益；缺報價回傳 null
 function unrealized(p) {
   if (p.shares <= 0) return 0;
   const q = quotes[p.market + ':' + p.symbol];
-  return q && q.price !== null ? q.price * p.shares - p.cost : null;
+  return q && q.price !== null ? netValue(p, q.price) - p.cost : null;
 }
 
 function renderHoldings() {
@@ -179,7 +184,7 @@ function renderHoldings() {
   const sum = {};
   const holdRow = (p, broker, sub) => {
     const q = quotes[p.market + ':' + p.symbol], price = q ? q.price : null;
-    const value = price === null ? null : price * p.shares, d = value === null ? null : value - p.cost;
+    const value = price === null ? null : price * p.shares, d = value === null ? null : netValue(p, price) - p.cost;
     const c = d === null ? '' : cls(d);
     return `<tr${sub ? ' class="sub"' : ''}><td>${sub ? '' : esc(p.symbol)}</td><td>${sub ? '' : esc(p.name || q?.name)}</td><td>${sub ? '' : MKT[p.market]}</td><td>${esc(broker)}</td>
       <td class="r">${fmt(p.shares, 4)}</td><td class="r">${fmt(p.cost / p.shares)}</td><td class="r">${fmt(p.cost)}</td>
@@ -188,13 +193,13 @@ function renderHoldings() {
   };
   const held = groups.filter(g => g.shares > 0);
   held.forEach(p => {
-    const q = quotes[p.key], s = sum[p.market] || (sum[p.market] = { cost: 0, value: 0, missing: 0 });
-    s.cost += p.cost; if (!q || q.price === null) s.missing++; else s.value += q.price * p.shares;
+    const q = quotes[p.key], s = sum[p.market] || (sum[p.market] = { cost: 0, value: 0, net: 0, missing: 0 });
+    s.cost += p.cost; if (!q || q.price === null) s.missing++; else { s.value += q.price * p.shares; s.net += netValue(p, q.price); }
   });
   $('#holdings tbody').innerHTML = held.map(g => expand(g, p => p.shares > 0, holdRow)).join('')
     || '<tr><td colspan="11" class="hint">目前沒有持股</td></tr>';
   $('#totals').innerHTML = Object.entries(sum).map(([m, s]) => {
-    const d = s.missing ? null : s.value - s.cost;
+    const d = s.missing ? null : s.net - s.cost;
     return `<div class="card"><div class="label">${MKT[m]}（${m === 'TW' ? 'TWD' : 'USD'}）</div>
       <div>投入成本 ${fmt(s.cost)}</div><div>市值 ${s.missing ? '—（有股票缺報價）' : fmt(s.value)}</div>
       <div class="${d === null ? '' : cls(d)}">未實現 ${d === null ? '—' : signed(d) + '（' + pct(s.cost ? d / s.cost * 100 : 0) + '）'}</div></div>`;
