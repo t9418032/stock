@@ -1,7 +1,7 @@
 /* 成本與損益計算（移動平均法） */
 const Calc = (() => {
   const n = v => { const x = Number(String(v ?? '').replace(/,/g, '')); return isFinite(x) ? x : 0; };
-  const order = { buy: 0, stockdiv: 1, cashdiv: 2, sell: 3 };
+  const order = { capred: -1, buy: 0, stockdiv: 1, cashdiv: 2, sell: 3 };
   function positions(txs) {
     const map = {}, realized = [], warnings = [];
     const sorted = txs.map((t, i) => [t, i]).sort((a, b) =>
@@ -15,6 +15,11 @@ const Calc = (() => {
       const q = n(t.shares), px = n(t.price), fee = n(t.fee), tax = n(t.tax);
       if (t.type === 'buy') { p.shares += q; p.cost += q * px + fee + tax; }
       else if (t.type === 'stockdiv') { p.shares += q; }
+      // 現金減資：股數減少、總成本不變（和券商帳面一致，退還股款不計入損益）
+      else if (t.type === 'capred') {
+        if (q >= p.shares - 1e-9) warnings.push(`${t.date} ${broker || '未指定券商'} ${t.symbol} 減資減少 ${q} 股，但當時持股只有 ${p.shares} 股，這筆未計入。`);
+        else p.shares -= q;
+      }
       else if (t.type === 'cashdiv') {
         const v = n(t.amount) - fee - tax;
         p.dividend += v; realized.push({ date: t.date, market: t.market, broker, pnl: 0, dividend: v });

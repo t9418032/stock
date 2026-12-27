@@ -6,7 +6,7 @@ const LS = {
 let cfg = LS.get('stk.cfg', { url: '', token: '' });
 let data = { transactions: [], watchlist: [] };
 let quotes = {}, market = [];
-const TYPE = { buy: '買進', sell: '賣出', cashdiv: '現金股利', stockdiv: '股票股利' };
+const TYPE = { buy: '買進', sell: '賣出', cashdiv: '現金股利', stockdiv: '股票股利', capred: '減資' };
 const MKT = { TW: '台股', US: '美股' };
 const IDX = { TAIEX: '加權指數', TXF: '台指期近月', DJI: '道瓊工業', SPX: 'S&P 500', IXIC: '那斯達克', SOX: '費城半導體' };
 const online = () => !!(cfg.url && cfg.token);
@@ -291,11 +291,12 @@ function validateTx(t) {
   if (!MKT[t.market]) return '市場需為台股或美股';
   if (!/^[A-Z0-9.\-]{1,12}$/.test(t.symbol)) return '代號格式錯誤';
   if (t.market === 'TW' && t.symbol.length < 4) return `台股代號 ${t.symbol} 少於 4 碼，開頭的 0 可能被 Excel 去掉`;
-  if (!TYPE[t.type]) return '類型需為買進、賣出、現金股利或股票股利';
+  if (!TYPE[t.type]) return '類型需為買進、賣出、現金股利、股票股利或減資';
   for (const k of ['shares', 'price', 'fee', 'tax', 'amount'])
     if (t[k] !== '' && !(Number(t[k]) >= 0)) return '數字欄位需為 0 以上的數值';
   if ((t.type === 'buy' || t.type === 'sell') && !(Number(t.shares) > 0 && Number(t.price) > 0)) return '買賣需填股數與價格';
   if (t.type === 'stockdiv' && !(Number(t.shares) > 0)) return '股票股利需填配到的股數';
+  if (t.type === 'capred' && !(Number(t.shares) > 0)) return '減資需填減少的股數';
   if (t.type === 'cashdiv' && !(Number(t.amount) > 0)) return '現金股利需填股利金額';
   return '';
 }

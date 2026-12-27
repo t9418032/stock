@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex">
 <title>股票紀錄</title>
-<link rel="stylesheet" href="style.css?v=9">
+<link rel="stylesheet" href="style.css?v=10">
 </head>
 <body>
 <header>
@@ -85,8 +85,8 @@
     <label>名稱<input name="name"></label>
     <label>券商<input name="broker" list="brokers" placeholder="例如 元大"></label>
     <datalist id="brokers"></datalist>
-    <label>類型<select name="type"><option value="buy">買進</option><option value="sell">賣出</option><option value="cashdiv">現金股利</option><option value="stockdiv">股票股利</option></select></label>
-    <label data-for="buy sell stockdiv">股數<input type="number" name="shares" step="any" min="0"></label>
+    <label>類型<select name="type"><option value="buy">買進</option><option value="sell">賣出</option><option value="cashdiv">現金股利</option><option value="stockdiv">股票股利</option><option value="capred">減資（填減少的股數）</option></select></label>
+    <label data-for="buy sell stockdiv capred">股數<input type="number" name="shares" step="any" min="0"></label>
     <label data-for="buy sell">價格<input type="number" name="price" step="any" min="0"></label>
     <label data-for="cashdiv">股利金額<input type="number" name="amount" step="any" min="0"></label>
     <label data-for="buy sell cashdiv">手續費<input type="number" name="fee" step="any" min="0"></label>
@@ -109,7 +109,7 @@
   <p class="hint">網址和通行碼只存在這個瀏覽器。每台裝置第一次使用時各輸入一次。兩欄清空後儲存，會回到本機模式。</p>
 </section>
 
-<script src="calc.js?v=9"></script>
-<script src="app.js?v=9"></script>
+<script src="calc.js?v=10"></script>
+<script src="app.js?v=10"></script>
 </body>
 </html>
