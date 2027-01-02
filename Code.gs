@@ -4,7 +4,9 @@
  */
 const TABLES = {
   transactions: ['id','date','market','symbol','name','type','shares','price','fee','tax','amount','note','broker'],
-  watchlist:    ['id','market','symbol','name','startDate','startPrice','note','startMode','priceDate']
+  watchlist:    ['id','market','symbol','name','startDate','startPrice','note','startMode','priceDate'],
+  screen_pos:   ['id','strategy','symbol','name','status','signalDate','buyDate','buyPrice','shares','buyShares','buyFee','sellSignalDate','sellReason','sellDate','sellPrice','sellCost','dividends','eventsThrough','lastPrice','lastDate'],
+  screen_log:   ['id','date','strategy','holdings','realized','unrealized','total','taiex']
 };
 const UA = { 'User-Agent': 'Mozilla/5.0' };
 
@@ -22,6 +24,10 @@ function doPost(e) {
       case 'close':  return out({ ok: true, result: getClose(req.market, req.symbol, req.date) });
       case 'tradingDay': return out({ ok: true, date: getTradingDay(req.market, req.back, req.date) });
       case 'market': return out({ ok: true, market: getMarket() });
+      case 'screen':       return out({ ok: true, screen: screenState() });
+      case 'screenRun':    runScreen(); return out({ ok: true, screen: screenState() });
+      case 'screenParams': saveScreenParams(req.params || {}); return out({ ok: true, screen: screenState() });
+      case 'screenReset':  resetScreen(); return out({ ok: true, screen: screenState() });
       default:       return out({ ok: false, error: '未知的動作' });
     }
   } catch (err) {
@@ -367,3 +373,248 @@ function testQuotes() {
   console.log('前5個交易日 ' + getTradingDay('TW', 5));
   Object.keys(INDEXES).forEach(s => console.log(s + ' ' + JSON.stringify(getClose('IDX', s, '2026-12-01'))));
 }
+
+/* ---------- 選股：策略 C 高殖利率價值，含模擬紀錄 ---------- */
+const SCREEN_DEFAULTS = { yieldMin: 5, peMax: 15, pbMax: 2, volMin: 1000, exitYield: 4, exitPe: 20 };
+const SLOT = 100000, MAX_HOLD = 10, SIM_FEE = 0.000399;
+const STRATEGIES = ['C', 'CM']; // CM = C 加大盤濾網（加權指數在 60 日均線之上才買進）
+
+function screenParams() {
+  const saved = JSON.parse(PropertiesService.getScriptProperties().getProperty('SCREEN_PARAMS') || '{}');
+  return Object.assign({}, SCREEN_DEFAULTS, saved);
+}
+function saveScreenParams(input) {
+  const p = screenParams();
+  Object.keys(SCREEN_DEFAULTS).forEach(k => {
+    const v = num(input[k]);
+    if (v !== null && v >= 0) p[k] = v;
+  });
+  PropertiesService.getScriptProperties().setProperty('SCREEN_PARAMS', JSON.stringify(p));
+}
+function latestSheet() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sh = ss.getSheetByName('screen_latest');
+  if (!sh) { sh = ss.insertSheet('screen_latest'); sh.getRange('A1').setNumberFormat('@'); }
+  return sh;
+}
+function screenState() {
+  const text = latestSheet().getRange('A1').getValue();
+  return { params: screenParams(), latest: text ? JSON.parse(text) : null,
+           positions: readRows('screen_pos'), log: readRows('screen_log') };
+}
+function resetScreen() {
+  withDocLock(() => {
+    writeRows('screen_pos', []);
+    writeRows('screen_log', []);
+    latestSheet().getRange('A1').clearContent();
+  });
+}
+function withDocLock(fn) {
+  const lock = LockService.getDocumentLock();
+  lock.waitLock(30000);
+  try { return fn(); } finally { lock.releaseLock(); }
+}
+
+// 民國日期 1151231 → 2026-12-31
+function rocDate(s) {
+  const m = String(s || '').match(/^(\d{3})(\d\d)(\d\d)$/);
+  return m ? (Number(m[1]) + 1911) + '-' + m[2] + '-' + m[3] : '';
+}
+function fetchJson(url) {
+  const res = UrlFetchApp.fetch(url, { headers: UA, muteHttpExceptions: true });
+  if (res.getResponseCode() !== 200) throw new Error('回應 ' + res.getResponseCode());
+  const list = JSON.parse(res.getContentText());
+  if (!Array.isArray(list) || !list.length) throw new Error('沒有資料');
+  return list;
+}
+
+// 全市場當日資料：上市（證交所 OpenAPI）、上櫃（櫃買中心 OpenAPI）
+function marketData(warnings) {
+  const stocks = {};
+  const add = (pe, day, f) => {
+    const quote = {};
+    day.forEach(r => quote[r[f.code]] = r);
+    pe.forEach(r => {
+      const code = String(r[f.code] || '').trim(), q = quote[code];
+      if (!/^[1-9]\d{3}$/.test(code) || !q) return; // 只看四碼的普通股
+      stocks[code] = { symbol: code, name: String(r[f.name] || '').trim(), market: f.label,
+        close: num(q[f.close]), volume: (num(q[f.volume]) || 0) / 1000,
+        pe: num(r[f.pe]), yld: num(r[f.yld]), pb: num(r[f.pb]) };
+    });
+  };
+  const twse = 'https://openapi.twse.com.tw/v1/exchangeReport/';
+  const pe = fetchJson(twse + 'BWIBBU_ALL'), day = fetchJson(twse + 'STOCK_DAY_ALL');
+  const date = rocDate(pe[0].Date);
+  if (!date) throw new Error('證交所資料日期格式已改變');
+  const fresh = rocDate(day[0].Date) === date;
+  if (!fresh) warnings.push('證交所行情與本益比日期不同，這次不更新模擬訊號。');
+  add(pe, day, { label: '上市', code: 'Code', name: 'Name', close: 'ClosingPrice', volume: 'TradeVolume', pe: 'PEratio', yld: 'DividendYield', pb: 'PBratio' });
+  try {
+    const tpex = 'https://www.tpex.org.tw/openapi/v1/';
+    const pe2 = fetchJson(tpex + 'tpex_mainboard_peratio_analysis'), day2 = fetchJson(tpex + 'tpex_mainboard_daily_close_quotes');
+    if (rocDate(pe2[0].Date) !== date) warnings.push('上櫃資料日期（' + rocDate(pe2[0].Date) + '）和上市不同，這次只看上市。');
+    else add(pe2, day2, { label: '上櫃', code: 'SecuritiesCompanyCode', name: 'CompanyName', close: 'Close', volume: 'TradingShares', pe: 'PriceEarningRatio', yld: 'YieldRatio', pb: 'PriceBookRatio' });
+  } catch (e) { warnings.push('上櫃資料抓取失敗：' + e.message); }
+  return { date: date, fresh: fresh, stocks: stocks };
+}
+
+// Yahoo 日線（含除息、分割事件）。回傳 {代號: {bars, dividends, splits}}
+function histories(items, range) { // items: [{symbol, market}]
+  const result = {};
+  const url = t => 'https://query1.finance.yahoo.com/v8/finance/chart/' + encodeURIComponent(t) +
+    '?interval=1d&range=' + range + '&events=div%2Csplits';
+  const day = ts => Utilities.formatDate(new Date(ts * 1000), 'Asia/Taipei', 'yyyy-MM-dd');
+  const run = (list, suffix) => {
+    for (let i = 0; i < list.length; i += 50) {
+      const part = list.slice(i, i + 50);
+      const res = UrlFetchApp.fetchAll(part.map(x => ({ url: url(x.symbol + suffix(x)), headers: UA, muteHttpExceptions: true })));
+      res.forEach((r, j) => {
+        if (r.getResponseCode() !== 200) return;
+        const c = JSON.parse(r.getContentText()).chart.result[0];
+        const q = c.indicators.quote[0], ev = c.events || {};
+        const bars = (c.timestamp || []).map((ts, k) => ({ date: day(ts), open: q.open[k], close: q.close[k], volume: q.volume[k] }))
+          .filter(b => b.close !== null && b.close !== undefined);
+        if (bars.length) result[part[j].symbol] = { bars: bars,
+          dividends: Object.keys(ev.dividends || {}).map(k => ({ date: day(ev.dividends[k].date), amount: ev.dividends[k].amount })),
+          splits: Object.keys(ev.splits || {}).map(k => ({ date: day(ev.splits[k].date), ratio: ev.splits[k].numerator / ev.splits[k].denominator })) };
+      });
+    }
+  };
+  run(items, x => x.market === '上櫃' ? '.TWO' : '.TW');
+  // 不知道上市或上櫃、或第一次沒抓到的，再試另一個
+  run(items.filter(x => !result[x.symbol]), x => x.market === '上櫃' ? '.TW' : '.TWO');
+  return result;
+}
+
+function taiexState() {
+  const res = UrlFetchApp.fetch('https://query1.finance.yahoo.com/v8/finance/chart/%5ETWII?interval=1d&range=6mo', { headers: UA, muteHttpExceptions: true });
+  if (res.getResponseCode() !== 200) return null;
+  const closes = (JSON.parse(res.getContentText()).chart.result[0].indicators.quote[0].close || []).filter(v => v !== null);
+  if (closes.length < 60) return null;
+  const last = closes[closes.length - 1], ma = closes.slice(-60).reduce((a, b) => a + b, 0) / 60;
+  return { close: Math.round(last * 100) / 100, ma60: Math.round(ma * 100) / 100, above: last > ma };
+}
+
+function screenStocks(data, p, warnings) {
+  const pass = Object.keys(data.stocks).map(k => data.stocks[k]).filter(s =>
+    s.close > 0 && s.pe > 0 && s.pe < p.peMax && s.yld > p.yieldMin && s.pb > 0 && s.pb < p.pbMax &&
+    s.volume >= p.volMin * 0.2); // 當天量遠低於門檻的先略過，少抓一些歷史資料
+  const hist = histories(pass, '3mo');
+  let missing = 0;
+  const list = pass.filter(s => {
+    const h = hist[s.symbol];
+    if (!h || h.bars.length < 20) { missing++; return false; }
+    s.avgVolume = Math.round(h.bars.slice(-20).reduce((a, b) => a + (b.volume || 0), 0) / 20 / 1000);
+    return s.avgVolume > p.volMin;
+  }).sort((a, b) => b.avgVolume - a.avgVolume);
+  if (missing) warnings.push(missing + ' 檔抓不到足夠的歷史成交量，未列入。');
+  return list;
+}
+
+// 和網頁 calc.js 相同的台股費用估算
+function simFee(value, shares) { return Math.max(Math.floor(value * SIM_FEE), shares >= 1000 ? 20 : 1); }
+
+// 用歷史日線成交上次的訊號，並更新現價、股利、分割
+function settle(pos, hist) {
+  pos.forEach(x => {
+    const h = hist[x.symbol];
+    if (x.status === 'closed' || !h) return;
+    if (x.status === 'pendingBuy') {
+      const bar = h.bars.find(b => b.date > x.signalDate && b.open > 0);
+      if (!bar) return;
+      const price = Math.round(bar.open * 100) / 100, shares = Math.floor(SLOT / price);
+      if (!shares) { x.status = 'closed'; return; }
+      Object.assign(x, { status: 'open', buyDate: bar.date, buyPrice: price, shares: shares, buyShares: shares,
+        buyFee: simFee(price * shares, shares), dividends: 0, eventsThrough: bar.date });
+    }
+    const sellBar = x.status === 'pendingSell' ? h.bars.find(b => b.date > x.sellSignalDate && b.open > 0) : null;
+    const until = sellBar ? sellBar.date : h.bars[h.bars.length - 1].date;
+    const isNew = e => e.date > x.eventsThrough && e.date <= until;
+    h.splits.filter(isNew).forEach(e => x.shares = Math.floor(Number(x.shares) * e.ratio));
+    h.dividends.filter(isNew).forEach(e => x.dividends = Math.round((Number(x.dividends) + e.amount * Number(x.shares)) * 100) / 100);
+    if (until > x.eventsThrough) x.eventsThrough = until;
+    if (sellBar) {
+      const price = Math.round(sellBar.open * 100) / 100, value = price * Number(x.shares);
+      Object.assign(x, { status: 'closed', sellDate: sellBar.date, sellPrice: price,
+        sellCost: simFee(value, Number(x.shares)) + Math.floor(value * 0.003) });
+    }
+    const last = h.bars[h.bars.length - 1];
+    x.lastPrice = Math.round(last.close * 100) / 100; x.lastDate = last.date;
+  });
+}
+
+function pnlOf(x) {
+  if (x.status === 'pendingBuy' || !Number(x.shares) || !Number(x.buyPrice)) return 0;
+  const shares = Number(x.shares), cost = Number(x.buyPrice) * Number(x.buyShares || shares) + Number(x.buyFee);
+  if (x.status === 'closed') return Number(x.sellPrice) * shares - Number(x.sellCost) + Number(x.dividends) - cost;
+  const value = Number(x.lastPrice) * shares;
+  return value - simFee(value, shares) - Math.floor(value * 0.003) + Number(x.dividends) - cost;
+}
+
+function runScreen() {
+  return withDocLock(() => {
+    const p = screenParams(), warnings = [];
+    const data = marketData(warnings);
+    const list = screenStocks(data, p, warnings);
+    const taiex = taiexState();
+    if (!taiex) warnings.push('抓不到加權指數，大盤濾網版本這次不買進。');
+
+    const pos = readRows('screen_pos'), log = readRows('screen_log');
+    const active = pos.filter(x => x.status !== 'closed');
+    settle(pos, histories(active.map(x => ({ symbol: x.symbol, market: (data.stocks[x.symbol] || {}).market })), '3mo'));
+
+    STRATEGIES.forEach(strategy => {
+      const done = log.some(r => r.strategy === strategy && r.date >= data.date);
+      if (done || !data.fresh) return;
+      const mine = () => pos.filter(x => x.strategy === strategy);
+      mine().filter(x => x.status === 'open').forEach(x => {
+        const s = data.stocks[x.symbol];
+        if (!s) return; // 當天沒有資料（例如停牌）就續抱
+        const reason = s.yld !== null && s.yld < p.exitYield ? '殖利率 ' + s.yld + '%'
+          : !(s.pe > 0) ? '沒有本益比（虧損）' : s.pe > p.exitPe ? '本益比 ' + s.pe : '';
+        if (reason) Object.assign(x, { status: 'pendingSell', sellSignalDate: data.date, sellReason: reason });
+      });
+      if (strategy === 'C' || (taiex && taiex.above)) {
+        const held = mine().filter(x => x.status !== 'closed').map(x => x.symbol);
+        list.filter(s => held.indexOf(s.symbol) < 0).slice(0, Math.max(0, MAX_HOLD - held.length)).forEach(s => {
+          pos.push({ id: strategy + '-' + data.date + '-' + s.symbol, strategy: strategy, symbol: s.symbol, name: s.name,
+            status: 'pendingBuy', signalDate: data.date, lastPrice: s.close, lastDate: data.date });
+        });
+      }
+    });
+
+    // 損益紀錄：同一個資料日只留最新一筆
+    STRATEGIES.forEach(strategy => {
+      if (!data.fresh) return;
+      const mine = pos.filter(x => x.strategy === strategy);
+      let realized = 0, unrealized = 0;
+      mine.forEach(x => { if (x.status === 'closed') realized += pnlOf(x); else unrealized += pnlOf(x); });
+      const row = { id: strategy + '-' + data.date, date: data.date, strategy: strategy,
+        holdings: mine.filter(x => x.status === 'open' || x.status === 'pendingSell').length,
+        realized: Math.round(realized), unrealized: Math.round(unrealized), total: Math.round(realized + unrealized),
+        taiex: taiex ? taiex.close : '' };
+      const i = log.findIndex(r => r.id === row.id);
+      if (i < 0) log.push(row); else log[i] = row;
+    });
+
+    writeRows('screen_pos', pos);
+    writeRows('screen_log', log);
+    latestSheet().getRange('A1').setValue(JSON.stringify({
+      date: data.date, ranAt: Utilities.formatDate(new Date(), 'Asia/Taipei', 'yyyy-MM-dd HH:mm'),
+      taiex: taiex, total: list.length, warnings: warnings,
+      list: list.slice(0, 150).map(s => ({ symbol: s.symbol, name: s.name, market: s.market, close: s.close,
+        yld: s.yld, pe: s.pe, pb: s.pb, avgVolume: s.avgVolume }))
+    }));
+  });
+}
+
+/** 在編輯器手動執行一次：授權、建立每天 20 點的自動排程，並先跑一次。 */
+function setupScreen() {
+  ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'dailyScreen').forEach(t => ScriptApp.deleteTrigger(t));
+  ScriptApp.newTrigger('dailyScreen').timeBased().atHour(20).everyDays(1).inTimezone('Asia/Taipei').create();
+  runScreen();
+  const s = screenState();
+  console.log('資料日 ' + s.latest.date + '，符合 ' + s.latest.total + ' 檔；模擬部位 ' + s.positions.length + ' 筆');
+  console.log(s.latest.warnings.join('\n') || '沒有警告');
+}
+function dailyScreen() { runScreen(); }

@@ -3,7 +3,8 @@
 ## 檔案
 | 檔案 | 用途 | 上傳 GitHub |
 |---|---|---|
-| index.html、style.css、app.js、calc.js | 網頁 | 要 |
+| index.html、style.css、app.js、calc.js、history.js、screen.js | 網頁 | 要 |
+| .gitignore | 避免把交易紀錄 CSV、照片推上公開儲存庫 | 要 |
 | Code.gs | Google Apps Script 後端 | 不需要 |
 | 交易匯入範本.csv | CSV 匯入格式 | 不需要 |
 
@@ -46,3 +47,15 @@
 ## 最賺／最賠排行
 
 在「持股與損益」分頁，可選前 5／10／20／30／50 名（預設 10），以及只算已實現或加計未實現損益。
+
+## 選股（策略 C：高殖利率價值）
+
+資料來自證交所與櫃買中心的 OpenAPI（本益比、殖利率、淨值比、成交量），均量、開盤價、股利事件來自 Yahoo Finance。只看四碼普通股。
+
+啟用步驟：
+1. 把新的 Code.gs 整份貼到 Apps Script 並儲存。
+2. 函式選 `setupScreen` 按「執行」並授權。它會建立每天 20:00（台北）左右執行的排程，並先跑一次。
+3. 「部署 → 管理部署作業 → 編輯 → 版本：新版本 → 部署」。
+4. 網頁開「選股」分頁。
+
+試算表會多出 `screen_pos`、`screen_log`、`screen_latest` 三個工作表。模擬部位與規則寫在網頁該分頁下方。

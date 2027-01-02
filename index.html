@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex">
 <title>股票紀錄</title>
-<link rel="stylesheet" href="style.css?v=15">
+<link rel="stylesheet" href="style.css?v=16">
 </head>
 <body>
 <header>
@@ -23,6 +23,7 @@
   <button data-tab="tabRange">指數追蹤</button>
   <button data-tab="tabHold">持股與損益</button>
   <button data-tab="tabHist">交易歷程</button>
+  <button data-tab="tabScreen">選股</button>
   <button data-tab="tabTx">交易紀錄</button>
   <button data-tab="tabCfg">設定</button>
 </nav>
@@ -132,6 +133,28 @@
   <div class="scroll"><table id="txs"><thead><tr><th>日期</th><th>市場</th><th>代號</th><th>名稱</th><th>券商</th><th>類型</th><th class="r">股數</th><th class="r">價格</th><th class="r">手續費</th><th class="r">稅</th><th class="r">股利</th><th>備註</th><th></th></tr></thead><tbody></tbody></table></div>
 </section>
 
+<section id="tabScreen" hidden>
+  <form id="scrForm" class="form">
+    <label>殖利率高於 %<input type="number" name="yieldMin" step="any" min="0"></label>
+    <label>本益比低於<input type="number" name="peMax" step="any" min="0"></label>
+    <label>淨值比低於<input type="number" name="pbMax" step="any" min="0"></label>
+    <label>20 日均量高於（張）<input type="number" name="volMin" step="any" min="0"></label>
+    <label>賣出：殖利率低於 %<input type="number" name="exitYield" step="any" min="0"></label>
+    <label>賣出：本益比高於<input type="number" name="exitPe" step="any" min="0"></label>
+    <button type="submit" class="primary">儲存條件</button>
+    <button type="button" id="scrRun">立即更新</button>
+  </form>
+  <p id="scrInfo" class="hint"></p>
+  <div id="scrWarn" class="bad"></div>
+  <h2>符合條件的股票</h2>
+  <div class="scroll tall"><table id="scrList"><thead><tr><th data-sort="symbol">代號 ↕</th><th>名稱</th><th>市場</th><th class="r" data-sort="close">收盤 ↕</th><th class="r" data-sort="yld">殖利率 ↕</th><th class="r" data-sort="pe">本益比 ↕</th><th class="r" data-sort="pb">淨值比 ↕</th><th class="r" data-sort="avgVolume">20 日均量（張）↕</th><th></th></tr></thead><tbody></tbody></table></div>
+  <h2>模擬紀錄</h2>
+  <div id="scrCards" class="cards"></div>
+  <div class="scroll tall"><table id="scrPos"><thead><tr><th>版本</th><th>股票</th><th>狀態</th><th>買進日</th><th class="r">買進價</th><th class="r">股數</th><th>賣出日</th><th class="r">現價／賣價</th><th class="r">股利</th><th class="r">損益</th></tr></thead><tbody></tbody></table></div>
+  <p class="hint">模擬方式：每天 20:00 後用收盤資料產生訊號，下一個交易日開盤價成交；每檔 10 萬（可含零股），最多 10 檔，本金 100 萬；名額不足時取均量大的。計入手續費、交易稅與現金股利（以除息日計），未計滑價。加權指數不含股利，比較時要留意。「大盤濾網」版只在加權指數高於 60 日均線時買進。改條件只影響之後的訊號。這是測試紀錄，不是投資建議。</p>
+  <div class="tools" style="justify-content:flex-start"><button type="button" id="scrReset">清除模擬紀錄</button></div>
+</section>
+
 <section id="tabCfg" hidden>
   <form id="cfgForm" class="form">
     <label class="wide">Apps Script 網頁應用程式網址<input name="url" placeholder="https://script.google.com/macros/s/…/exec"></label>
@@ -141,8 +164,9 @@
   <p class="hint">網址和通行碼只存在這個瀏覽器。每台裝置第一次使用時各輸入一次。兩欄清空後儲存，會回到本機模式。</p>
 </section>
 
-<script src="calc.js?v=15"></script>
-<script src="history.js?v=15"></script>
-<script src="app.js?v=15"></script>
+<script src="calc.js?v=16"></script>
+<script src="history.js?v=16"></script>
+<script src="app.js?v=16"></script>
+<script src="screen.js?v=16"></script>
 </body>
 </html>
