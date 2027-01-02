@@ -28,3 +28,24 @@ th{font-size:13px;color:var(--muted);font-weight:500}
 .r{text-align:right;font-variant-numeric:tabular-nums}
 td button{padding:1px 8px;font-size:13px}
 tr.sub td{font-size:13px;color:var(--muted)}tr.sub td.up{color:var(--up)}tr.sub td.down{color:var(--down)}
+.histTools{justify-content:flex-start;margin:8px 0}
+#histChips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{font-size:13px;padding:2px 10px;border-radius:999px}
+#histOptions{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:2px 8px;max-height:180px;overflow-y:auto;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px 12px;font-size:14px}
+.period{font-size:14px}
+.histFrame{display:flex;background:var(--card);border:1px solid var(--line);border-radius:8px}
+#histAxis{position:relative;flex:0 0 72px;height:220px;border-right:1px solid var(--line);font-size:12px;color:var(--muted)}
+#histAxis span{position:absolute;right:6px;transform:translateY(-50%)}
+#histScroll{flex:1;min-width:0;overflow-x:auto}
+#histSvg{display:block;border-bottom:1px solid var(--line)}
+#histSvg polyline{fill:none;stroke:var(--text);stroke-width:1.5}
+#histSvg .zero{stroke:var(--muted);stroke-dasharray:4 4}
+#histSvg circle{fill:var(--muted)}#histSvg circle.up{fill:var(--up)}#histSvg circle.down{fill:var(--down)}
+#histCols{display:flex;width:max-content}
+.histDay{width:176px;flex:none;display:flex;flex-direction:column;border-right:1px solid var(--line);font-size:13px}
+.histDate{padding:6px 10px;font-weight:600;border-bottom:1px solid var(--line)}
+.histDay ul{list-style:none;margin:0;padding:0;height:280px;overflow-y:auto}
+.histDay li{padding:6px 10px;border-bottom:1px dashed var(--line)}
+.tag{display:inline-block;border:1px solid currentColor;border-radius:4px;padding:0 4px;font-size:12px}
+.tag.buy{color:var(--up)}.tag.sell{color:var(--down)}
+.histSum{padding:6px 10px;border-top:1px solid var(--line)}

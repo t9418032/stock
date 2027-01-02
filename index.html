@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex">
 <title>股票紀錄</title>
-<link rel="stylesheet" href="style.css?v=11">
+<link rel="stylesheet" href="style.css?v=12">
 </head>
 <body>
 <header>
@@ -22,6 +22,7 @@
   <button class="on" data-tab="tabWatch">追蹤清單</button>
   <button data-tab="tabRange">指數追蹤</button>
   <button data-tab="tabHold">持股與損益</button>
+  <button data-tab="tabHist">交易歷程</button>
   <button data-tab="tabTx">交易紀錄</button>
   <button data-tab="tabCfg">設定</button>
 </nav>
@@ -76,6 +77,29 @@
   <div class="scroll"><table id="years"><thead><tr><th>年度</th><th>市場</th><th class="r">已實現損益</th><th class="r">現金股利</th><th class="r">合計</th></tr></thead><tbody></tbody></table></div>
 </section>
 
+<section id="tabHist" hidden>
+  <div class="tools histTools">
+    <label><input type="radio" name="histMode" value="all" checked> 全部交易</label>
+    <label><input type="radio" name="histMode" value="pick"> 選股票</label>
+    <label id="histMarketWrap" hidden>市場 <select id="histMarket"><option value="TW">台股</option><option value="US">美股</option></select></label>
+  </div>
+  <div id="histPicker" hidden>
+    <div id="histChips"></div>
+    <div class="tools histTools"><input id="histSearch" placeholder="搜尋代號或名稱"><button type="button" id="histClear">清除已選</button></div>
+    <div id="histOptions"></div>
+  </div>
+  <div id="histSummary" class="cards"></div>
+  <p id="histEmpty" class="hint"></p>
+  <div id="histView">
+    <div class="tools histTools"><button type="button" id="histFirst">⇤ 最早</button><button type="button" id="histLast">最新 ⇥</button><select id="histYear"></select></div>
+    <div class="histFrame">
+      <div id="histAxis"></div>
+      <div id="histScroll"><svg id="histSvg"></svg><div id="histCols"></div></div>
+    </div>
+    <p class="hint">左右捲動查看；在曲線上可用滑鼠滾輪移動。線為累積已實現損益（含手續費、交易稅，未含未實現損益），縱軸隨畫面範圍自動縮放。只列出有交易的日期。</p>
+  </div>
+</section>
+
 <section id="tabTx" hidden>
   <form id="txForm" class="form">
     <input type="hidden" name="id">
@@ -109,7 +133,8 @@
   <p class="hint">網址和通行碼只存在這個瀏覽器。每台裝置第一次使用時各輸入一次。兩欄清空後儲存，會回到本機模式。</p>
 </section>
 
-<script src="calc.js?v=11"></script>
-<script src="app.js?v=11"></script>
+<script src="calc.js?v=12"></script>
+<script src="history.js?v=12"></script>
+<script src="app.js?v=12"></script>
 </body>
 </html>

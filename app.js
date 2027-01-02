@@ -76,7 +76,7 @@ async function refresh() {
 }
 
 /* ---------- 畫面 ---------- */
-function render() { renderMarket(); renderWatch(); renderIdx(); renderHoldings(); renderTx(); }
+function render() { renderMarket(); renderWatch(); renderIdx(); renderHoldings(); renderTx(); renderHistory(true); }
 
 // 各指數的查詢代號。美股平常用 Google Finance，抓不到時後端改用 Yahoo Finance
 const SOURCE = {

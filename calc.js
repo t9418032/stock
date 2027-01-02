@@ -47,7 +47,7 @@ const Calc = (() => {
       }
       else if (t.type === 'cashdiv') {
         const v = n(t.amount) - fee - tax;
-        p.dividend += v; realized.push({ date: t.date, market: t.market, broker, pnl: 0, dividend: v });
+        p.dividend += v; realized.push({ date: t.date, market: t.market, broker, pnl: 0, dividend: v, tx: t });
       } else if (t.type === 'sell') {
         if (q > p.shares + 1e-9) {
           warnings.push(`${t.date} ${broker || '未指定券商'} ${t.symbol} 賣出 ${q} 股超過當時持股 ${p.shares} 股，這筆未計入。`);
@@ -58,7 +58,7 @@ const Calc = (() => {
         const pnl = q * px - fee - tax - part;
         p.shares -= q; p.cost -= part; p.realized += pnl;
         if (p.shares < 1e-9) { p.shares = 0; p.cost = 0; }
-        realized.push({ date: t.date, market: t.market, broker, pnl, dividend: 0 });
+        realized.push({ date: t.date, market: t.market, broker, pnl, dividend: 0, tx: t });
       }
     }
     return { list: Object.values(map), realized, warnings };
