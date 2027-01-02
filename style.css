@@ -42,10 +42,20 @@ tr.sub td{font-size:13px;color:var(--muted)}tr.sub td.up{color:var(--up)}tr.sub 
 #histSvg .zero{stroke:var(--muted);stroke-dasharray:4 4}
 #histSvg circle{fill:var(--muted)}#histSvg circle.up{fill:var(--up)}#histSvg circle.down{fill:var(--down)}
 #histCols{display:flex;width:max-content}
-.histDay{width:176px;flex:none;display:flex;flex-direction:column;border-right:1px solid var(--line);font-size:13px}
+.histDay{width:var(--w,176px);overflow:hidden;flex:none;display:flex;flex-direction:column;border-right:1px solid var(--line);font-size:13px}
 .histDate{padding:6px 10px;font-weight:600;border-bottom:1px solid var(--line)}
 .histDay ul{list-style:none;margin:0;padding:0;height:280px;overflow-y:auto}
 .histDay li{padding:6px 10px;border-bottom:1px dashed var(--line)}
 .tag{display:inline-block;border:1px solid currentColor;border-radius:4px;padding:0 4px;font-size:12px}
 .tag.buy{color:var(--up)}.tag.sell{color:var(--down)}
 .histSum{padding:6px 10px;border-top:1px solid var(--line)}
+.histZoomBox{display:inline-flex;gap:4px}#histZoom{min-width:64px}
+#histCols .mini-only,#histCols .bars-only,#histCols.mini .full-only,#histCols.bars .full-only{display:none}
+#histCols.mini .mini-only{display:block;text-align:center;padding:6px 2px;white-space:nowrap;font-size:12px}
+#histCols.bars .histDay{border-right:0}
+#histCols.bars .bars-only{display:block;position:relative;height:130px}
+.bars-only i{position:absolute;left:0;right:0;margin:0 auto;width:80%;min-width:1px}
+.bars-only i.gain{bottom:74px;background:var(--up)}.bars-only i.loss{top:56px;background:var(--down)}
+.bars-only::before{content:"";position:absolute;left:0;right:0;top:55px;border-top:1px solid var(--line)}
+.bars-only span{position:absolute;left:2px;bottom:4px;font-size:12px;color:var(--muted);white-space:nowrap}
+#histCols.bars .histDay.newYear{overflow:visible;box-shadow:inset 1px 0 var(--muted)}

@@ -4,6 +4,31 @@
   const typeName = { buy: '買', sell: '賣', cashdiv: '現金股利', stockdiv: '配股', capred: '減資' };
   const picked = new Set();   // 已選股票，值為「市場:代號」
   let mode = 'all', days = [], lastView = '', lastData = '';
+  // 縮放比例 1 = 100%；欄寬與顯示方式跟著比例改變
+  let zoom = 1, w = COL;
+  const FULL = 0.7, MINI = 0.32;
+  // 最小可縮到整段期間剛好放進畫面
+  const minZoom = () => days.length && box().clientWidth ? Math.min(0.25, box().clientWidth / (days.length * COL)) : 0.25;
+
+  function applyZoom() {
+    w = COL * zoom;
+    const cols = $('#histCols');
+    cols.style.setProperty('--w', w + 'px');
+    cols.className = zoom >= FULL ? 'full' : zoom >= MINI ? 'mini' : 'bars';
+    $('#histSvg').setAttribute('width', days.length * w);
+    $('#histZoom').textContent = (zoom < 0.1 ? fmt(zoom * 100, 1) : Math.round(zoom * 100)) + '%';
+  }
+  // anchor：縮放時固定不動的畫面位置（距捲動區左緣的像素）
+  function setZoom(next, anchor) {
+    const el = box();
+    next = Math.max(minZoom(), Math.min(1, next));
+    if (next === zoom) return;
+    const at = anchor ?? el.clientWidth / 2, index = (el.scrollLeft + at) / w;
+    zoom = next;
+    applyZoom();
+    el.scrollLeft = index * w - at;
+    drawChart(true);
+  }
   const box = () => $('#histScroll');
   const keyOf = t => t.market + ':' + t.symbol;
   const short = v => Math.abs(v) >= 10000 ? fmt(v / 10000, 1) + '萬' : fmt(v, 0);
@@ -54,22 +79,30 @@
     });
   }
 
-  function column(d) {
+  // 柱狀模式的高度用平方根，避免一筆大額讓其他天看不見
+  function column(d, i, all, max) {
     const rows = d.items.map(({ t, name, gain }) => {
       const qty = t.type === 'cashdiv' ? '' : fmt(Calc.n(t.shares), 4) + ' 股';
       const px = t.type === 'buy' || t.type === 'sell' ? ' @ ' + fmt(Calc.n(t.price), 4) : '';
       return `<li><span class="tag ${t.type}">${typeName[t.type] || ''}</span> ${esc(name)}<div class="hint">${qty}${px}</div>${gain === null ? '' : `<div class="${cls(gain)}">${money(gain)}</div>`}</li>`;
     }).join('');
-    return `<div class="histDay"><div class="histDate">${esc(d.date)}</div><ul>${rows}</ul>
-      <div class="histSum"><div>當日 <span class="${cls(d.day)}">${d.closed ? money(d.day) : '—'}</span></div><div>累積 <b class="${cls(d.total)}">${money(d.total)}</b></div></div></div>`;
+    const newYear = !i || all[i - 1].date.slice(0, 4) !== d.date.slice(0, 4);
+    const size = max ? Math.sqrt(Math.abs(d.day) / max) * 48 : 0;
+    const tip = `${d.date}　${d.items.length} 筆　當日 ${d.closed ? money(d.day) : '—'}　累積 ${money(d.total)}`;
+    return `<div class="histDay${newYear ? ' newYear' : ''}">
+      <div class="full-only"><div class="histDate">${esc(d.date)}</div><ul>${rows}</ul>
+        <div class="histSum"><div>當日 <span class="${cls(d.day)}">${d.closed ? money(d.day) : '—'}</span></div><div>累積 <b class="${cls(d.total)}">${money(d.total)}</b></div></div></div>
+      <div class="mini-only" title="${tip}"><div class="hint">${d.date.slice(0, 4)}</div><b>${d.date.slice(5)}</b><div class="hint">${d.items.length} 筆</div>
+        <div class="${cls(d.day)}">${d.closed ? short(d.day) : '—'}</div><div class="hint">累積</div><b class="${cls(d.total)}">${short(d.total)}</b></div>
+      <div class="bars-only" title="${tip}"><i class="${d.day >= 0 ? 'gain' : 'loss'}" style="height:${size.toFixed(1)}px"></i>${newYear ? `<span>${d.date.slice(0, 4)}</span>` : ''}</div></div>`;
   }
 
   // 縱軸依目前畫面看得到的範圍縮放，早期金額小的年份也看得清楚
   function drawChart(force) {
     const el = box();
     if (!days.length || !el.clientWidth) return;
-    const first = Math.max(0, Math.floor(el.scrollLeft / COL) - 1);
-    const last = Math.min(days.length - 1, Math.ceil((el.scrollLeft + el.clientWidth) / COL));
+    const first = Math.max(0, Math.floor(el.scrollLeft / w) - 1);
+    const last = Math.min(days.length - 1, Math.ceil((el.scrollLeft + el.clientWidth) / w));
     const view = first + ':' + last;
     if (!force && view === lastView) return;
     lastView = view;
@@ -77,12 +110,12 @@
     let lo = Math.min(...seen), hi = Math.max(...seen);
     const gap = (hi - lo) * 0.1 || Math.abs(hi) * 0.1 || 1000;
     lo -= gap; hi += gap;
-    const y = v => PAD + (hi - v) / (hi - lo) * (H - PAD * 2), x = i => i * COL + COL / 2;
+    const y = v => PAD + (hi - v) / (hi - lo) * (H - PAD * 2), x = i => i * w + w / 2;
     const from = Math.max(0, first - 1), to = Math.min(days.length - 1, last + 1);
     const part = days.slice(from, to + 1);
     const line = part.map((d, i) => `${x(from + i)},${y(d.total).toFixed(1)}`).join(' ');
-    const zero = lo < 0 && hi > 0 ? `<line x1="0" x2="${days.length * COL}" y1="${y(0)}" y2="${y(0)}" class="zero"/>` : '';
-    $('#histSvg').innerHTML = zero + `<polyline points="${line}"/>` + part.map((d, i) =>
+    const zero = lo < 0 && hi > 0 ? `<line x1="0" x2="${days.length * w}" y1="${y(0)}" y2="${y(0)}" class="zero"/>` : '';
+    $('#histSvg').innerHTML = zero + `<polyline points="${line}"/>` + (w < 20 ? [] : part).map((d, i) =>
       `<circle cx="${x(from + i)}" cy="${y(d.total).toFixed(1)}" r="4" class="${cls(d.total)}"><title>${d.date} 累積 ${money(d.total)}</title></circle>`).join('');
     $('#histAxis').innerHTML = [0, 1, 2, 3, 4].map(i => {
       const v = hi - (hi - lo) * i / 4;
@@ -117,10 +150,10 @@
     $('#histEmpty').textContent = mode === 'pick' && !picked.size ? '請先選股票' : '尚無交易紀錄';
     $('#histView').hidden = !days.length;
     $('#histYear').innerHTML = '<option value="">跳到年份</option>' + [...new Set(days.map(d => d.date.slice(0, 4)))].map(y => `<option>${y}</option>`).join('');
-    $('#histCols').innerHTML = days.map(column).join('');
-    const svg = $('#histSvg');
-    svg.setAttribute('width', days.length * COL);
-    svg.setAttribute('height', H);
+    const max = Math.max(0, ...days.map(d => Math.abs(d.day)));
+    $('#histCols').innerHTML = days.map((d, i) => column(d, i, days, max)).join('');
+    $('#histSvg').setAttribute('height', H);
+    applyZoom();
     el.scrollLeft = keep ? pos : el.scrollWidth;
     drawChart(true);
   };
@@ -136,17 +169,27 @@
     $('#histLast').onclick = () => box().scrollTo({ left: box().scrollWidth });
     $('#histYear').onchange = e => {
       const i = days.findIndex(d => d.date.startsWith(e.target.value));
-      if (e.target.value && i >= 0) box().scrollTo({ left: i * COL });
+      if (e.target.value && i >= 0) box().scrollTo({ left: i * w });
       e.target.value = '';
     };
     box().addEventListener('scroll', () => requestAnimationFrame(() => drawChart(false)));
     // 在曲線上滾動滑鼠滾輪可左右移動
     $('#histSvg').addEventListener('wheel', e => {
-      if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+      if (e.ctrlKey || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
       const el = box(), before = el.scrollLeft;
       el.scrollLeft += e.deltaY;
       if (el.scrollLeft !== before) e.preventDefault();
     }, { passive: false });
+    // Ctrl + 滾輪縮放（只在歷程區域內，其他地方仍是瀏覽器縮放）
+    $('.histFrame').addEventListener('wheel', e => {
+      if (!e.ctrlKey) return;
+      e.preventDefault();
+      const delta = Math.max(-100, Math.min(100, e.deltaY));
+      setZoom(zoom * Math.exp(-delta * 0.002), Math.max(0, e.clientX - box().getBoundingClientRect().left));
+    }, { passive: false });
+    $('#histOut').onclick = () => setZoom(zoom / 1.4);
+    $('#histIn').onclick = () => setZoom(zoom * 1.4);
+    $('#histZoom').onclick = () => setZoom(1);
     // 分頁隱藏時量不到寬度，切換到本頁時才捲到最新
     document.querySelector('nav button[data-tab="tabHist"]').addEventListener('click', () => renderHistory());
     window.addEventListener('resize', () => drawChart(true));
