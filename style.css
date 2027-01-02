@@ -59,3 +59,10 @@ tr.sub td{font-size:13px;color:var(--muted)}tr.sub td.up{color:var(--up)}tr.sub 
 .bars-only::before{content:"";position:absolute;left:0;right:0;top:55px;border-top:1px solid var(--line)}
 .bars-only span{position:absolute;left:2px;bottom:4px;font-size:12px;color:var(--muted);white-space:nowrap}
 #histCols.bars .histDay.newYear{overflow:visible;box-shadow:inset 1px 0 var(--muted)}
+.rank{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:0 12px}
+.rank h3{font-size:14px;margin:12px 0 0}
+#histYears{display:flex;width:max-content}
+.histYearCol{width:var(--w,120px);flex:none;display:flex;flex-direction:column;gap:2px;align-items:center;text-align:center;border:0;border-right:1px solid var(--line);border-radius:0;padding:0 4px 10px;font-size:13px}
+.histYearCol .histDate{align-self:stretch;margin-bottom:4px}
+.histYearCol .big{font-size:18px}
+.histYearCol .hint{margin-top:4px}

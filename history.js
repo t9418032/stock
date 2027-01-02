@@ -10,8 +10,64 @@
   // 最小可縮到整段期間剛好放進畫面
   const minZoom = () => days.length && box().clientWidth ? Math.min(0.25, box().clientWidth / (days.length * COL)) : 0.25;
 
+  // 年度檢視：縮到最小後再往外一層，一欄一年
+  let yearly = false, years = [], yw = COL;
+
+  function buildYears() {
+    const map = new Map();
+    for (const d of days) {
+      const key = d.date.slice(0, 4);
+      if (!map.has(key)) map.set(key, { year: key, pnl: 0, total: 0, count: 0, sells: 0, wins: 0, stocks: new Map() });
+      const y = map.get(key);
+      y.pnl += d.day; y.total = d.total; y.count += d.items.length;
+      for (const { t, name, gain } of d.items) {
+        if (gain === null) continue;
+        if (t.type === 'sell') { y.sells++; if (gain > 0) y.wins++; }
+        const s = y.stocks.get(keyOf(t)) || { name, v: 0 };
+        s.v += gain; y.stocks.set(keyOf(t), s);
+      }
+    }
+    return [...map.values()];
+  }
+  function yearColumn(y) {
+    const ranked = [...y.stocks.values()].sort((a, b) => b.v - a.v);
+    const best = ranked[0]?.v > 0 ? ranked[0] : null, worst = ranked[ranked.length - 1]?.v < 0 ? ranked[ranked.length - 1] : null;
+    const line = (label, s) => `<div class="hint">${label}</div><div>${s ? `${esc(s.name)}<br><span class="${cls(s.v)}">${money(s.v)}</span>` : '—'}</div>`;
+    return `<button type="button" class="histYearCol" data-year="${y.year}" title="點一下看這一年的每筆交易">
+      <b class="histDate">${y.year}</b>
+      <div class="hint">當年損益</div><div class="big ${cls(y.pnl)}">${short(y.pnl)}</div>
+      <div class="hint">累積</div><div class="${cls(y.total)}">${short(y.total)}</div>
+      <div class="hint">交易 ${fmt(y.count, 0)} 筆</div>
+      <div class="hint">賣出賺錢 ${y.sells ? fmt(y.wins / y.sells * 100, 0) + '%' : '—'}</div>
+      ${line('最賺', best)}${line('最賠', worst)}</button>`;
+  }
+  function setYearly(on) {
+    yearly = on;
+    applyZoom();
+    box().scrollLeft = box().scrollWidth;
+    drawChart(true);
+  }
+  // 從年度檢視回到指定年份
+  function openYear(year, next) {
+    yearly = false;
+    zoom = Math.max(minZoom(), Math.min(1, next));
+    applyZoom();
+    const i = days.findIndex(d => d.date.startsWith(year));
+    box().scrollLeft = Math.max(0, i) * w;
+    drawChart(true);
+  }
+
   function applyZoom() {
     w = COL * zoom;
+    $('#histCols').hidden = yearly;
+    $('#histYears').hidden = !yearly;
+    if (yearly) {
+      yw = Math.max(104, Math.floor(box().clientWidth / (years.length || 1)));
+      $('#histYears').style.setProperty('--w', yw + 'px');
+      $('#histSvg').setAttribute('width', years.length * yw);
+      $('#histZoom').textContent = '年度';
+      return;
+    }
     const cols = $('#histCols');
     cols.style.setProperty('--w', w + 'px');
     cols.className = zoom >= FULL ? 'full' : zoom >= MINI ? 'mini' : 'bars';
@@ -21,6 +77,17 @@
   // anchor：縮放時固定不動的畫面位置（距捲動區左緣的像素）
   function setZoom(next, anchor) {
     const el = box();
+    if (yearly) {
+      // 放大：回到游標所在的年份
+      if (next > 1) next = minZoom();
+      if (next > zoom) {
+        const i = Math.floor((el.scrollLeft + (anchor ?? el.clientWidth / 2)) / yw);
+        openYear(years[Math.max(0, Math.min(years.length - 1, i))].year, minZoom());
+      }
+      return;
+    }
+    // 已經最小還要再縮，就切換成年度檢視
+    if (next < zoom && zoom <= minZoom() * 1.001) return setYearly(true);
     next = Math.max(minZoom(), Math.min(1, next));
     if (next === zoom) return;
     const at = anchor ?? el.clientWidth / 2, index = (el.scrollLeft + at) / w;
@@ -101,22 +168,29 @@
   function drawChart(force) {
     const el = box();
     if (!days.length || !el.clientWidth) return;
+    if (yearly) {
+      if (!force) return;
+      return plot(years.map((y, i) => ({ x: i * yw + yw / 2, total: y.total, label: y.year })), years.length * yw, true);
+    }
     const first = Math.max(0, Math.floor(el.scrollLeft / w) - 1);
     const last = Math.min(days.length - 1, Math.ceil((el.scrollLeft + el.clientWidth) / w));
     const view = first + ':' + last;
     if (!force && view === lastView) return;
     lastView = view;
     const seen = days.slice(first, last + 1).map(d => d.total);
+    const from = Math.max(0, first - 1), to = Math.min(days.length - 1, last + 1);
+    plot(days.slice(from, to + 1).map((d, i) => ({ x: (from + i) * w + w / 2, total: d.total, label: d.date })),
+      days.length * w, w >= 20, seen);
+  }
+  function plot(points, width, dots, seen = points.map(p => p.total)) {
     let lo = Math.min(...seen), hi = Math.max(...seen);
     const gap = (hi - lo) * 0.1 || Math.abs(hi) * 0.1 || 1000;
     lo -= gap; hi += gap;
-    const y = v => PAD + (hi - v) / (hi - lo) * (H - PAD * 2), x = i => i * w + w / 2;
-    const from = Math.max(0, first - 1), to = Math.min(days.length - 1, last + 1);
-    const part = days.slice(from, to + 1);
-    const line = part.map((d, i) => `${x(from + i)},${y(d.total).toFixed(1)}`).join(' ');
-    const zero = lo < 0 && hi > 0 ? `<line x1="0" x2="${days.length * w}" y1="${y(0)}" y2="${y(0)}" class="zero"/>` : '';
-    $('#histSvg').innerHTML = zero + `<polyline points="${line}"/>` + (w < 20 ? [] : part).map((d, i) =>
-      `<circle cx="${x(from + i)}" cy="${y(d.total).toFixed(1)}" r="4" class="${cls(d.total)}"><title>${d.date} 累積 ${money(d.total)}</title></circle>`).join('');
+    const y = v => PAD + (hi - v) / (hi - lo) * (H - PAD * 2);
+    const line = points.map(p => `${p.x},${y(p.total).toFixed(1)}`).join(' ');
+    const zero = lo < 0 && hi > 0 ? `<line x1="0" x2="${width}" y1="${y(0)}" y2="${y(0)}" class="zero"/>` : '';
+    $('#histSvg').innerHTML = zero + `<polyline points="${line}"/>` + (dots ? points : []).map(p =>
+      `<circle cx="${p.x}" cy="${y(p.total).toFixed(1)}" r="4" class="${cls(p.total)}"><title>${p.label} 累積 ${money(p.total)}</title></circle>`).join('');
     $('#histAxis').innerHTML = [0, 1, 2, 3, 4].map(i => {
       const v = hi - (hi - lo) * i / 4;
       return `<span style="top:${y(v)}px">${short(v)}</span>`;
@@ -152,6 +226,8 @@
     $('#histYear').innerHTML = '<option value="">跳到年份</option>' + [...new Set(days.map(d => d.date.slice(0, 4)))].map(y => `<option>${y}</option>`).join('');
     const max = Math.max(0, ...days.map(d => Math.abs(d.day)));
     $('#histCols').innerHTML = days.map((d, i) => column(d, i, days, max)).join('');
+    years = buildYears();
+    $('#histYears').innerHTML = years.map(yearColumn).join('');
     $('#histSvg').setAttribute('height', H);
     applyZoom();
     el.scrollLeft = keep ? pos : el.scrollWidth;
@@ -169,7 +245,9 @@
     $('#histLast').onclick = () => box().scrollTo({ left: box().scrollWidth });
     $('#histYear').onchange = e => {
       const i = days.findIndex(d => d.date.startsWith(e.target.value));
-      if (e.target.value && i >= 0) box().scrollTo({ left: i * w });
+      if (e.target.value && i >= 0) {
+        if (yearly) openYear(e.target.value, 1); else box().scrollTo({ left: i * w });
+      }
       e.target.value = '';
     };
     box().addEventListener('scroll', () => requestAnimationFrame(() => drawChart(false)));
@@ -189,7 +267,11 @@
     }, { passive: false });
     $('#histOut').onclick = () => setZoom(zoom / 1.4);
     $('#histIn').onclick = () => setZoom(zoom * 1.4);
-    $('#histZoom').onclick = () => setZoom(1);
+    $('#histZoom').onclick = () => {
+      if (yearly) openYear(years[years.length - 1].year, 1); else setZoom(1);
+    };
+    $('#histByYear').onclick = () => setYearly(true);
+    $('#histYears').onclick = e => { const b = e.target.closest('[data-year]'); if (b) openYear(b.dataset.year, 1); };
     // 分頁隱藏時量不到寬度，切換到本頁時才捲到最新
     document.querySelector('nav button[data-tab="tabHist"]').addEventListener('click', () => renderHistory());
     window.addEventListener('resize', () => drawChart(true));

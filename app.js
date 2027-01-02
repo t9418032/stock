@@ -168,6 +168,27 @@ function unrealized(p) {
   return q && q.price !== null ? netValue(p, q.price) - p.cost : null;
 }
 
+// 最賺／最賠排行；沿用目前的券商篩選，台股和美股分開排（幣別不同）
+function renderRank(groups) {
+  const size = Number($('#rankSize').value), withOpen = $('#rankBasis').value === 'total';
+  const markets = [...new Set(groups.map(g => g.market))].sort();
+  let missing = 0;
+  const table = (title, list, m) => `<div><h3>${title}${markets.length > 1 ? `（${MKT[m]}）` : ''}</h3><div class="scroll"><table><thead><tr><th class="r">名次</th><th>股票</th><th class="r">損益</th></tr></thead><tbody>${
+    list.map((x, i) => `<tr><td class="r">${i + 1}</td><td>${esc(x.g.symbol)} ${esc(x.g.name || quotes[x.g.key]?.name)}</td><td class="r ${cls(x.v)}">${signed(x.v, 0)}</td></tr>`).join('')
+    || '<tr><td colspan="3" class="hint">沒有資料</td></tr>'}</tbody></table></div></div>`;
+  $('#rank').innerHTML = markets.map(m => {
+    const rows = groups.filter(g => g.market === m).map(g => {
+      let v = g.realized + g.dividend;
+      if (withOpen) { const u = unrealized(g); if (u === null) missing++; else v += u; }
+      return { g, v };
+    });
+    const win = rows.filter(x => x.v >= 0.5).sort((a, b) => b.v - a.v).slice(0, size);
+    const lose = rows.filter(x => x.v <= -0.5).sort((a, b) => a.v - b.v).slice(0, size);
+    return table(`最賺前 ${size} 名`, win, m) + table(`最賠前 ${size} 名`, lose, m);
+  }).join('') || '<p class="hint">尚無交易紀錄</p>';
+  $('#rankNote').textContent = missing ? `有 ${missing} 檔持股缺報價，這幾檔只計已實現損益。` : '';
+}
+
 function renderHoldings() {
   renderBrokers();
   const pick = $('#brokerFilter').value, all = pick === '*';
@@ -204,6 +225,7 @@ function renderHoldings() {
       <div>投入成本 ${fmt(s.cost)}</div><div>市值 ${s.missing ? '—（有股票缺報價）' : fmt(s.value)}</div>
       <div class="${d === null ? '' : cls(d)}">未實現 ${d === null ? '—' : signed(d) + '（' + pct(s.cost ? d / s.cost * 100 : 0) + '）'}</div></div>`;
   }).join('');
+  renderRank(groups);
   const money = v => `<td class="r ${v === null ? '' : cls(v)}">${signed(v)}</td>`;
   const stockRow = (p, broker, sub) => {
     const u = unrealized(p);
@@ -399,6 +421,11 @@ function init() {
   idxSort.value = LS.get('stk.idxSort', 'date') === 'symbol' ? 'symbol' : 'date';
   idxSort.onchange = () => { LS.set('stk.idxSort', idxSort.value); renderIdx(); };
   $('#brokerFilter').onchange = renderHoldings;
+  for (const [id, key] of [['#rankSize', 'stk.rankSize'], ['#rankBasis', 'stk.rankBasis']]) {
+    const el = $(id), saved = LS.get(key, null);
+    if ([...el.options].some(o => o.value === saved)) el.value = saved;
+    el.onchange = () => { LS.set(key, el.value); renderHoldings(); };
+  }
   const sort = $('#watchSort');
   sort.value = LS.get('stk.sort', 'date') === 'symbol' ? 'symbol' : 'date';
   sort.onchange = () => { LS.set('stk.sort', sort.value); renderWatch(); };

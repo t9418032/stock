@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex">
 <title>股票紀錄</title>
-<link rel="stylesheet" href="style.css?v=13">
+<link rel="stylesheet" href="style.css?v=15">
 </head>
 <body>
 <header>
@@ -71,6 +71,13 @@
   <div id="totals" class="cards"></div>
   <div class="scroll"><table id="holdings"><thead><tr><th>代號</th><th>名稱</th><th>市場</th><th>券商</th><th class="r">股數</th><th class="r">成本均價</th><th class="r">投入成本</th><th class="r">目前價格</th><th class="r">市值</th><th class="r">未實現損益</th><th class="r">報酬率</th></tr></thead><tbody></tbody></table></div>
   <p class="hint">成本含買進手續費；賣出時當日買進的股數先沖銷，其餘先進先出。台股未實現損益已扣除預估的賣出手續費（約 0.0399%）與交易稅，和券商可能有幾元差距。</p>
+  <h2>最賺／最賠排行</h2>
+  <div class="tools" style="justify-content:flex-start">
+    <label>顯示前 <select id="rankSize"><option value="5">5</option><option value="10" selected>10</option><option value="20">20</option><option value="30">30</option><option value="50">50</option></select> 名</label>
+    <label>計算方式 <select id="rankBasis"><option value="realized">只算已實現</option><option value="total">已實現＋未實現</option></select></label>
+  </div>
+  <div id="rank" class="rank"></div>
+  <p id="rankNote" class="hint"></p>
   <h2>個股損益</h2>
   <div class="scroll"><table id="stocks"><thead><tr><th>代號</th><th>名稱</th><th>市場</th><th>券商</th><th class="r">持股</th><th class="r">未實現損益</th><th class="r">已實現損益</th><th class="r">現金股利</th><th class="r">合計</th></tr></thead><tbody></tbody></table></div>
   <h2>年度已實現損益與股利</h2>
@@ -92,12 +99,12 @@
   <p id="histEmpty" class="hint"></p>
   <div id="histView">
     <div class="tools histTools"><button type="button" id="histFirst">⇤ 最早</button><button type="button" id="histLast">最新 ⇥</button><select id="histYear"></select>
-      <span class="histZoomBox"><button type="button" id="histOut" title="縮小">－</button><button type="button" id="histZoom" title="回到 100%">100%</button><button type="button" id="histIn" title="放大">＋</button></span></div>
+      <span class="histZoomBox"><button type="button" id="histOut" title="縮小">－</button><button type="button" id="histZoom" title="回到 100%">100%</button><button type="button" id="histIn" title="放大">＋</button><button type="button" id="histByYear">年度檢視</button></span></div>
     <div class="histFrame">
       <div id="histAxis"></div>
-      <div id="histScroll"><svg id="histSvg"></svg><div id="histCols"></div></div>
+      <div id="histScroll"><svg id="histSvg"></svg><div id="histCols"></div><div id="histYears" hidden></div></div>
     </div>
-    <p class="hint">左右捲動查看；在曲線上可用滑鼠滾輪移動，按住 Ctrl 滾動可縮放（最大 100%）。縮到 70% 以下只顯示每日摘要，32% 以下改為每日盈虧柱狀圖（柱高經開根號壓縮，滑鼠停留看數字）。線為累積已實現損益（含手續費、交易稅，未含未實現損益），縱軸隨畫面範圍自動縮放。只列出有交易的日期。</p>
+    <p class="hint">左右捲動查看；在曲線上可用滑鼠滾輪移動，按住 Ctrl 滾動可縮放（最大 100%）。縮到 70% 以下只顯示每日摘要，32% 以下改為每日盈虧柱狀圖（柱高經開根號壓縮，滑鼠停留看數字）。縮到最小後再縮一次（或按「年度檢視」）變成一欄一年，點年份回到該年明細。線為累積已實現損益（含手續費、交易稅，未含未實現損益），縱軸隨畫面範圍自動縮放。只列出有交易的日期。</p>
   </div>
 </section>
 
@@ -134,8 +141,8 @@
   <p class="hint">網址和通行碼只存在這個瀏覽器。每台裝置第一次使用時各輸入一次。兩欄清空後儲存，會回到本機模式。</p>
 </section>
 
-<script src="calc.js?v=13"></script>
-<script src="history.js?v=13"></script>
-<script src="app.js?v=13"></script>
+<script src="calc.js?v=15"></script>
+<script src="history.js?v=15"></script>
+<script src="app.js?v=15"></script>
 </body>
 </html>
